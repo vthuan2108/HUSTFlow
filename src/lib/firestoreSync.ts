@@ -24,8 +24,6 @@ export interface CultivationSaveData {
   timeBlocks?: any[];
   calendarGroups?: any[];
   calendarEvents?: any[];
-  beaverProjects?: string[];
-  masterTasks?: any[];
   lastUpdated?: number;
 }
 
@@ -54,10 +52,10 @@ export async function saveUserDataToCloud(uid: string, data: CultivationSaveData
   try {
     const docRef = doc(db, 'users', uid);
     const sanitizedData = sanitizeForFirestore(data);
-    await setDoc(docRef, {
-      ...sanitizedData,
-      updatedAt: new Date().toISOString(),
-    });
+    // Project records have their own transaction. Never overwrite them with
+    // a stale profile on login, extension sync or a weekly todo edit.
+    const profile = { ...sanitizedData, updatedAt: new Date().toISOString() };
+    await setDoc(docRef, profile, { mergeFields: Object.keys(profile) });
   } catch (error) {
     console.error('Error saving user data to Firestore:', error);
     throw error;

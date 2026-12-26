@@ -4,6 +4,7 @@
  */
 
 import { useState, useEffect } from 'react';
+import { useProjectLibrary } from './lib/useProjectLibrary';
 import AIPanel from './components/AIPanel';
 import GradeSection from './components/GradeSection';
 import { fetchGradesFromGoogle, saveGradesToGoogle } from './lib/googleSheets';
@@ -107,19 +108,6 @@ function sanitizeLegacyBuggyLogs(logs: DailyLog[]): DailyLog[] {
       }
       return l;
     });
-}
-
-function getBeaverStorageData() {
-  try {
-    const p = localStorage.getItem('tlk_beaver_projects');
-    const m = localStorage.getItem('tlk_beaver_master_tasks');
-    return {
-      beaverProjects: p ? JSON.parse(p) : undefined,
-      masterTasks: m ? JSON.parse(m) : undefined,
-    };
-  } catch {
-    return {};
-  }
 }
 
 export default function App() {
@@ -480,6 +468,7 @@ export default function App() {
 
   // --- GOOGLE LOGIN & CLOUD SYNC STATES ---
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const projectLibrary = useProjectLibrary(currentUser?.uid);
   const [isCloudSyncing, setIsCloudSyncing] = useState<boolean>(false);
   const [hasLoadedFromCloud, setHasLoadedFromCloud] = useState<boolean>(false);
   const [isAIOpen, setIsAIOpen] = useState<boolean>(false);
@@ -718,12 +707,6 @@ export default function App() {
           localStorage.setItem('tlk_timeblocks', JSON.stringify(cloudData.timeBlocks || []));
           localStorage.setItem('tlk_calendar_groups', JSON.stringify(cloudData.calendarGroups || DEFAULT_CALENDAR_GROUPS));
           localStorage.setItem('tlk_calendar_events', JSON.stringify(cloudData.calendarEvents || []));
-          if (cloudData.beaverProjects) {
-            localStorage.setItem('tlk_beaver_projects', JSON.stringify(cloudData.beaverProjects));
-          }
-          if (cloudData.masterTasks) {
-            localStorage.setItem('tlk_beaver_master_tasks', JSON.stringify(cloudData.masterTasks));
-          }
           localStorage.setItem('tlk_last_updated', String(cloudLastUpdated));
 
           // Force immediate sync to Chrome Extension with fresh Firestore data
@@ -777,7 +760,6 @@ export default function App() {
             timeBlocks,
             calendarGroups,
             calendarEvents,
-            ...getBeaverStorageData(),
             lastUpdated: localLastUpdated,
           };
           await saveUserDataToCloud(user.uid, localData);
@@ -808,7 +790,6 @@ export default function App() {
           timeBlocks,
           calendarGroups,
           calendarEvents,
-          ...getBeaverStorageData(),
           lastUpdated: now,
         };
         await saveUserDataToCloud(user.uid, localData);
@@ -849,7 +830,6 @@ export default function App() {
             timeBlocks: cloudData ? (cloudData.timeBlocks || []) : timeBlocks,
             calendarGroups: cloudData ? (cloudData.calendarGroups || DEFAULT_CALENDAR_GROUPS) : calendarGroups,
             calendarEvents: cloudData ? (cloudData.calendarEvents || []) : calendarEvents,
-            ...getBeaverStorageData(),
             lastUpdated: now,
           };
           await saveUserDataToCloud(user.uid, updatedLocalData);
@@ -1126,7 +1106,6 @@ export default function App() {
           timeBlocks,
           calendarGroups,
           calendarEvents,
-          ...getBeaverStorageData(),
           lastUpdated: now,
         };
         await saveUserDataToCloud(currentUser.uid, dataToSave);
@@ -1741,6 +1720,7 @@ export default function App() {
               {/* Tab: Tasks (Planner) */}
               <div className={activeTab !== 'TODOS' ? 'hidden' : ''} id="todos-tab-view">
                 <TodoSection
+                  projectLibrary={projectLibrary}
                   todoItems={todoItems}
                   onAddTodo={handleAddTodo}
                   onUpdateTodo={handleUpdateTodo}
@@ -1843,6 +1823,7 @@ export default function App() {
 
           {/* Trợ lý AI học tập (Slide-over Panel) */}
           <AIPanel
+            projectLibrary={projectLibrary}
             isOpen={isAIOpen}
             onClose={() => setIsAIOpen(false)}
             todoItems={todoItems}

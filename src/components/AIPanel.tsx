@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import type { ProjectController } from '../lib/useProjectLibrary';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   TodoItem, 
@@ -44,6 +45,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 
 export interface AIPanelProps {
+  projectLibrary: Pick<ProjectController, 'projects' | 'masterTasks'>;
   todoItems: TodoItem[];
   tasks: Task[];
   habits: Habit[];
@@ -97,6 +99,7 @@ type ProviderType = 'gemini' | 'groq' | 'openrouter' | 'custom';
 export type AIPersonaType = 'CO_VAN' | 'HIEU_SUAT' | 'DONG_HANH' | 'MO_UYEN' | 'TONG_CHU' | 'TU_DO_NAM';
 
 export default function AIPanel({
+  projectLibrary,
   todoItems,
   tasks,
   habits,
@@ -331,15 +334,8 @@ export default function AIPanel({
     const dayOfWeek = dayNames[now.getDay()];
     const currentTimeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
 
-    // Read projects & master tasks from storage so AI knows full project hierarchy
-    let userProjects: string[] = [];
-    let userMasterTasks: { title: string; project: string }[] = [];
-    try {
-      const savedPrj = localStorage.getItem('tlk_beaver_projects');
-      if (savedPrj) userProjects = JSON.parse(savedPrj);
-      const savedMt = localStorage.getItem('tlk_beaver_master_tasks');
-      if (savedMt) userMasterTasks = JSON.parse(savedMt);
-    } catch (e) {}
+    const userProjects = projectLibrary.projects.map(p => p.name);
+    const userMasterTasks = projectLibrary.masterTasks;
 
     // 1. Tasks for Today (due today)
     const todayTodos = todoItems.filter(t => t.dueDate === todayStr);

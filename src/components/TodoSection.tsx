@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import type { ProjectController } from '../lib/useProjectLibrary';
+import type { MasterTask } from '../lib/projectLibrary';
 import WeekBanner from './WeekBanner';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { TodoItem, Priority, normalizePriority, getTodoPriority } from '../types';
@@ -220,6 +222,7 @@ export function parseExcelClipboard(pastedText: string): ParsedTaskRow[] {
 }
 
 interface TodoSectionProps {
+  projectLibrary: ProjectController;
   todoItems: TodoItem[];
   onAddTodo: (title: string, difficulty: Priority, dueDate?: string, googleTaskId?: string, project?: string, link?: string) => void;
   onUpdateTodo?: (updatedTodo: TodoItem) => void;
@@ -230,28 +233,14 @@ interface TodoSectionProps {
   onClearDeletedGoogleTaskIds?: () => void;
 }
 
-interface MasterTask {
-  title: string;
-  project: string;
-}
-
-const DUMMY_PROJECTS = new Set([
-  'beaverplans', 'linear algebra', 'piano', 'lck',
-  'hustflow', 'chung', 'tasks', 'my tasks', 'default', '@default'
-]);
-
 export const isGenericProject = (p?: string) => {
   if (!p) return true;
   const s = p.trim().toLowerCase();
   return ['chung', 'hustflow', 'mytasks', 'my tasks', 'default', '@default', 'tasks'].includes(s);
 };
-const DUMMY_TITLES = new Set([
-  'color polish', 'finalize copy', 'improve sync', 'ui polish', 'release polish', 'official release?',
-  'read chap 3', 'do homework', 'review lecture notes', 'practice sessions', 'weekly lessons',
-  'moonlight sonata 1st mvt.', 'hle vs dk', 'hle vs t1'
-]);
 
 export default function TodoSection({
+  projectLibrary,
   todoItems,
   onAddTodo,
   onUpdateTodo,
@@ -272,66 +261,9 @@ export default function TodoSection({
     return (d === 0 ? 6 : d - 1) as 0 | 1 | 2 | 3 | 4 | 5 | 6;
   });
 
-  // Projects state - strictly user-defined, no dummy sample data
-  const [projects, setProjects] = useState<string[]>(() => {
-    const saved = localStorage.getItem('tlk_beaver_projects');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          // Filter out dummy sample projects
-          const cleanProjects = parsed.filter(p => !DUMMY_PROJECTS.has(String(p).toLowerCase()));
-          if (cleanProjects.length > 0) return cleanProjects;
-        }
-      } catch (e) {}
-    }
-    // Extract unique projects from user's actual todos
-    const existingProjects = Array.from(
-      new Set(
-        todoItems
-          .map(t => (t.project || t.googleTaskListName || '').trim().toLowerCase())
-          .filter(p => p && !DUMMY_PROJECTS.has(p))
-      )
-    );
-    return existingProjects;
-  });
-
-  useEffect(() => {
-    localStorage.setItem('tlk_beaver_projects', JSON.stringify(projects));
-  }, [projects]);
-
-  // Master tasks registered per project - starts empty for real users
-  const [masterTasks, setMasterTasks] = useState<MasterTask[]>(() => {
-    const saved = localStorage.getItem('tlk_beaver_master_tasks');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          return parsed.filter(
-            m => !DUMMY_TITLES.has(String(m.title).toLowerCase()) && !DUMMY_PROJECTS.has(String(m.project).toLowerCase())
-          );
-        }
-      } catch (e) {}
-    }
-    return [];
-  });
-
-  useEffect(() => {
-    localStorage.setItem('tlk_beaver_master_tasks', JSON.stringify(masterTasks));
-  }, [masterTasks]);
-
-  // One-time cleanup effect to purge dummy sample tasks from todoItems
-  useEffect(() => {
-    const hasDummy = todoItems.some(
-      t => t.project && DUMMY_PROJECTS.has(t.project.toLowerCase()) && DUMMY_TITLES.has(t.title.toLowerCase())
-    );
-    if (hasDummy) {
-      const cleaned = todoItems.filter(
-        t => !(t.project && DUMMY_PROJECTS.has(t.project.toLowerCase()) && DUMMY_TITLES.has(t.title.toLowerCase()))
-      );
-      onSyncTodos(cleaned);
-    }
-  }, []);
+  const { masterTasks, change, warning } = projectLibrary;
+  const projects = projectLibrary.projects.map(p => p.name);
+  const projectId = (name: string) => projectLibrary.projects.find(p => p.name === name)?.id;
 
   // Quick inline add states for projects
   const [addingTaskForProject, setAddingTaskForProject] = useState<string | null>(null);
@@ -349,9 +281,9 @@ export default function TodoSection({
   const [deletingProjectName, setDeletingProjectName] = useState<string | null>(null);
 
   // Edit & Delete Master Task
-  const [editingMasterTask, setEditingMasterTask] = useState<{ project: string; oldTitle: string } | null>(null);
+  const [editingMasterTask, setEditingMasterTask] = useState<string | null>(null);
   const [editMasterTaskInput, setEditMasterTaskInput] = useState('');
-  const [deletingMasterTask, setDeletingMasterTask] = useState<{ project: string; title: string } | null>(null);
+  const [deletingMasterTask, setDeletingMasterTask] = useState<MasterTask | null>(null);
 
   // Edit Task State
   const [editingTodo, setEditingTodo] = useState<TodoItem | null>(null);
@@ -411,21 +343,6 @@ export default function TodoSection({
   const [excelParsedRows, setExcelParsedRows] = useState<ParsedTaskRow[]>([]);
   const [excelDefaultProject, setExcelDefaultProject] = useState('Chung');
   const [isImportingExcel, setIsImportingExcel] = useState(false);
-
-  // Migrate legacy projects (e.g. HUSTFlow) to clean empty string once on mount
-  useEffect(() => {
-    let changed = false;
-    const cleaned = todoItems.map(t => {
-      if (t.project && isGenericProject(t.project)) {
-        changed = true;
-        return { ...t, project: '' };
-      }
-      return t;
-    });
-    if (changed) {
-      onSyncTodos(cleaned);
-    }
-  }, []);
 
   // Detect duplicate tasks (same normalized title and dueDate)
   const duplicateTodosCount = useMemo(() => {
@@ -1014,14 +931,8 @@ export default function TodoSection({
 
     const title = newProjectTaskTitle.trim();
 
-    // Register master task
-    setMasterTasks(prev => {
-      const exists = prev.some(m => m.project.toLowerCase() === projectName.toLowerCase() && m.title.toLowerCase() === title.toLowerCase());
-      if (!exists) {
-        return [...prev, { title, project: projectName }];
-      }
-      return prev;
-    });
+    const id = projectId(projectName);
+    if (!id || !change({ type: 'addTask', projectId: id, title })) return;
 
     // Schedule into selected days ONLY if user explicitly checked any days
     if (selectedDaysForNewTask.length > 0) {
@@ -1043,9 +954,7 @@ export default function TodoSection({
   const handleAddNewProject = () => {
     const trimmed = newProjectName.trim().toLowerCase();
     if (!trimmed) return;
-    if (!projects.includes(trimmed)) {
-      setProjects(prev => [...prev, trimmed]);
-    }
+    if (!change({ type: 'addProject', name: trimmed })) return;
     setNewProjectName('');
     setIsAddingProject(false);
   };
@@ -1058,9 +967,12 @@ export default function TodoSection({
       return;
     }
 
-    setProjects(prev => prev.map(p => p.toLowerCase() === oldName.toLowerCase() ? trimmed : p));
-
-    setMasterTasks(prev => prev.map(m => m.project.toLowerCase() === oldName.toLowerCase() ? { ...m, project: trimmed } : m));
+    if (projects.some(p => p.toLowerCase() === trimmed)) {
+      alert('Tên dự án đã tồn tại.');
+      return;
+    }
+    const id = projectId(oldName);
+    if (!id || !change({ type: 'renameProject', id, name: trimmed })) return;
 
     const updatedTodos = todoItems.map(t => {
       if ((t.project || '').toLowerCase() === oldName.toLowerCase()) {
@@ -1075,8 +987,8 @@ export default function TodoSection({
 
   // Delete Project
   const handleDeleteProject = (projectName: string) => {
-    setProjects(prev => prev.filter(p => p.toLowerCase() !== projectName.toLowerCase()));
-    setMasterTasks(prev => prev.filter(m => m.project.toLowerCase() !== projectName.toLowerCase()));
+    const id = projectId(projectName);
+    if (!id || !change({ type: 'deleteProject', id })) return;
 
     const updatedTodos = todoItems.filter(t => (t.project || '').toLowerCase() !== projectName.toLowerCase());
     onSyncTodos(updatedTodos);
@@ -1085,19 +997,18 @@ export default function TodoSection({
   };
 
   // Rename Master Task
-  const handleRenameMasterTask = (project: string, oldTitle: string, newTitle: string) => {
+  const handleRenameMasterTask = ({ id, project, title: oldTitle }: MasterTask, newTitle: string) => {
     const trimmed = newTitle.trim();
     if (!trimmed || trimmed.toLowerCase() === oldTitle.toLowerCase()) {
       setEditingMasterTask(null);
       return;
     }
 
-    setMasterTasks(prev => prev.map(m => {
-      if (m.project.toLowerCase() === project.toLowerCase() && m.title.toLowerCase() === oldTitle.toLowerCase()) {
-        return { ...m, title: trimmed };
-      }
-      return m;
-    }));
+    if (masterTasks.some(m => m.id !== id && m.project === project && m.title.toLowerCase() === trimmed.toLowerCase())) {
+      alert('Dự án đã có công việc này.');
+      return;
+    }
+    if (!change({ type: 'renameTask', id, title: trimmed })) return;
 
     const updatedTodos = todoItems.map(t => {
       if ((t.project || '').toLowerCase() === project.toLowerCase() && t.title.toLowerCase() === oldTitle.toLowerCase()) {
@@ -1111,13 +1022,9 @@ export default function TodoSection({
   };
 
   // Delete Master Task
-  const handleDeleteMasterTask = (project: string, title: string) => {
-    setMasterTasks(prev => prev.filter(m => !(m.project.toLowerCase() === project.toLowerCase() && m.title.toLowerCase() === title.toLowerCase())));
-
-    const updatedTodos = todoItems.filter(t => !((t.project || '').toLowerCase() === project.toLowerCase() && t.title.toLowerCase() === title.toLowerCase()));
-    onSyncTodos(updatedTodos);
-
-    setDeletingMasterTask(null);
+  const handleDeleteMasterTask = (id: string) => {
+    // A weekly occurrence is independent and may share a title with another task.
+    if (change({ type: 'deleteTask', id })) setDeletingMasterTask(null);
   };
 
   // Copy Plan feature (Beaverplans)
@@ -1349,8 +1256,7 @@ export default function TodoSection({
         <div className="flex-1 overflow-y-auto space-y-1.5 pr-0.5 min-h-0 py-0.5 scrollbar-thin">
           {dayItems.length > 0 ? (
             dayItems.map(item => {
-              const rawProject = item.project || (!isGenericProject(item.googleTaskListName) ? item.googleTaskListName : '');
-              const displayProject = isGenericProject(rawProject) ? '' : rawProject;
+              const displayProject = item.project || (!isGenericProject(item.googleTaskListName) ? item.googleTaskListName : '');
               const taskUrl = getTaskUrl(item);
 
               return (
@@ -1579,8 +1485,7 @@ export default function TodoSection({
         <div className="flex-1 overflow-y-auto space-y-1.5 pr-0.5 min-h-0 py-0.5 scrollbar-thin">
           {backlogItems.length > 0 ? (
             backlogItems.map(item => {
-              const rawProject = item.project || (!isGenericProject(item.googleTaskListName) ? item.googleTaskListName : '');
-              const displayProject = isGenericProject(rawProject) ? '' : rawProject;
+              const displayProject = item.project || (!isGenericProject(item.googleTaskListName) ? item.googleTaskListName : '');
               const taskUrl = getTaskUrl(item);
 
               return (
@@ -1670,6 +1575,7 @@ export default function TodoSection({
 
   return (
     <div className="space-y-4" id="todo-section-container">
+      {warning && <p role="alert" className="text-xs rounded-xl p-3 bg-amber-50 text-amber-900">{warning}</p>}
       <WeekBanner>
         {/* Full-width Sleek Green Progress Bar */}
         <div className="flex items-center gap-4">
@@ -1907,7 +1813,7 @@ export default function TodoSection({
                 setTodoProject('');
                 setShowQuickAddModal(true);
               }}
-              className="flex items-center gap-1 px-3 py-1 bg-[#2E6930] hover:bg-[#255527] text-white rounded-xl text-xs font-medium transition-colors cursor-pointer shadow-xs"
+              className="flex items-center gap-1 px-3 py-1 bg-[#2E6930] hover:bg-[#255527] text-[#fff] rounded-xl text-xs font-medium transition-colors cursor-pointer shadow-xs"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Thêm việc</span>
@@ -2111,7 +2017,7 @@ export default function TodoSection({
                     {/* Tasks List inside Project */}
                     <div className="space-y-1.5">
                       {projectMasterTasks.length > 0 ? (
-                        projectMasterTasks.map((mt, idx) => {
+                        projectMasterTasks.map(mt => {
                           // Find all instances of this task in current week
                           const instances = projectWeekTodos.filter(
                             t => t.title.toLowerCase().trim() === mt.title.toLowerCase().trim()
@@ -2120,27 +2026,25 @@ export default function TodoSection({
                           const done = instances.filter(t => t.isCompleted).length;
                           const isAllDone = scheduled > 0 && done === scheduled;
 
-                          const isEditingThis = editingMasterTask &&
-                            editingMasterTask.project.toLowerCase() === project.toLowerCase() &&
-                            editingMasterTask.oldTitle.toLowerCase() === mt.title.toLowerCase();
+                          const isEditingThis = editingMasterTask === mt.id;
 
                           if (isEditingThis) {
                             return (
-                              <div key={idx} className="flex items-center gap-1.5 py-1 w-full">
+                              <div key={mt.id} className="flex items-center gap-1.5 py-1 w-full">
                                 <input
                                   type="text"
                                   autoFocus
                                   value={editMasterTaskInput}
                                   onChange={(e) => setEditMasterTaskInput(e.target.value)}
                                   onKeyDown={(e) => {
-                                    if (e.key === 'Enter') handleRenameMasterTask(project, mt.title, editMasterTaskInput);
+                                    if (e.key === 'Enter') handleRenameMasterTask(mt, editMasterTaskInput);
                                     if (e.key === 'Escape') setEditingMasterTask(null);
                                   }}
                                   className="flex-1 bg-[#FAF8F5] border border-[#2E6930] rounded-lg px-2 py-0.5 text-xs text-[#2C2825] focus:outline-none"
                                 />
                                 <button
                                   type="button"
-                                  onClick={() => handleRenameMasterTask(project, mt.title, editMasterTaskInput)}
+                                  onClick={() => handleRenameMasterTask(mt, editMasterTaskInput)}
                                   className="p-1 rounded bg-[#2E6930] text-white hover:bg-[#255527] cursor-pointer shrink-0"
                                   title="Lưu"
                                 >
@@ -2160,7 +2064,7 @@ export default function TodoSection({
 
                           return (
                             <div
-                              key={idx}
+                              key={mt.id}
                               draggable
                               onDragStart={() => setDraggedMasterTask({ project, title: mt.title })}
                               onDragEnd={() => setDraggedMasterTask(null)}
@@ -2204,7 +2108,7 @@ export default function TodoSection({
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      setEditingMasterTask({ project, oldTitle: mt.title });
+                                      setEditingMasterTask(mt.id);
                                       setEditMasterTaskInput(mt.title);
                                     }}
                                     className="text-[#8C827A] hover:text-[#2C2825] p-0.5 rounded hover:bg-[#F2EFE9] cursor-pointer transition-colors"
@@ -2216,7 +2120,7 @@ export default function TodoSection({
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      setDeletingMasterTask({ project, title: mt.title });
+                                      setDeletingMasterTask(mt);
                                     }}
                                     className="text-[#8C827A] hover:text-rose-600 p-0.5 rounded hover:bg-[#F2EFE9] cursor-pointer transition-colors"
                                     title="Xóa đầu việc mẫu"
@@ -3050,7 +2954,7 @@ export default function TodoSection({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleDeleteMasterTask(deletingMasterTask.project, deletingMasterTask.title)}
+                  onClick={() => handleDeleteMasterTask(deletingMasterTask.id)}
                   className="flex-1 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-medium cursor-pointer transition-colors shadow-xs"
                 >
                   Xác nhận xóa
