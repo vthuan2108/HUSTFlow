@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import WeekBanner from './WeekBanner';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { TodoItem, Priority, normalizePriority, getTodoPriority } from '../types';
 import {
@@ -1669,8 +1670,7 @@ export default function TodoSection({
 
   return (
     <div className="space-y-4" id="todo-section-container">
-      {/* Top Banner & Progress Bar (Authentic Beaverplans Style) */}
-      <div className="bg-white border border-[#E7E1D7] rounded-2xl p-3 sm:p-4 md:p-5 space-y-3.5 shadow-xs">
+      <WeekBanner>
         {/* Full-width Sleek Green Progress Bar */}
         <div className="flex items-center gap-4">
           <div className="flex-1 bg-[#EAE5DC] h-2 rounded-full overflow-hidden">
@@ -1679,13 +1679,13 @@ export default function TodoSection({
               style={{ width: `${weekPercent}%` }}
             />
           </div>
-          <span className="text-xs font-mono font-bold text-[#2C2825] shrink-0">
+          <span className="text-xs font-mono font-bold text-[#2C2825] shrink-0 rounded px-1 bg-white/85">
             {weekCompletedCount}/{weekTotalCount} • {weekPercent}%
           </span>
         </div>
 
         {/* Motivational / Days left subtitle */}
-        <div className="flex items-center justify-between text-xs text-[#7A7268]">
+        <div className="flex items-center justify-between text-xs text-[#655e53] pr-10">
           <span>
             {weekOffset === 0
               ? daysRemainingInWeek > 0
@@ -1914,7 +1914,7 @@ export default function TodoSection({
             </button>
           </div>
         </div>
-      </div>
+      </WeekBanner>
 
       {/* Sync Status or Clipboard Notice Banner */}
       <AnimatePresence>
