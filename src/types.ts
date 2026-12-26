@@ -234,6 +234,7 @@ export interface TodoItem {
   difficulty?: Priority;
   project?: string; // Associated project name (e.g. 'beaverplans', 'linear algebra', 'piano', 'HUSTFlow')
   link?: string; // Web URL attached to task
+  reminderTime?: string; // "HH:mm" local 24h reminder time
 }
 
 export interface ProjectItem {

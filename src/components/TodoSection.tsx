@@ -35,12 +35,23 @@ import {
   ChevronDown,
   Wrench,
   Link2,
-  ExternalLink
+  ExternalLink,
+  Bell,
+  BellOff,
+  Smartphone
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { disconnectGoogle } from '../lib/firebase';
 import type { GoogleSync } from '../lib/useGoogleSync';
 import type { User } from 'firebase/auth';
+import {
+  isNativeAndroid,
+  ensureNotificationPermission,
+  getNotificationPermissionState,
+  loadDailyReminderConfig,
+  saveDailyReminderConfig,
+  syncTaskNotifications
+} from '../lib/androidBridge';
 
 function getLocalDateString(d: Date = new Date()): string {
   const year = d.getFullYear();
@@ -225,7 +236,15 @@ export function parseExcelClipboard(pastedText: string): ParsedTaskRow[] {
 interface TodoSectionProps {
   projectLibrary: ProjectController;
   todoItems: TodoItem[];
-  onAddTodo: (title: string, difficulty: Priority, dueDate?: string, googleTaskId?: string, project?: string, link?: string) => void;
+  onAddTodo: (
+    title: string,
+    difficulty: Priority,
+    dueDate?: string,
+    googleTaskId?: string,
+    project?: string,
+    link?: string,
+    reminderTime?: string
+  ) => void;
   onUpdateTodo?: (updatedTodo: TodoItem) => void;
   onToggleTodo: (id: string) => void;
   onDeleteTodo: (id: string) => void;
@@ -292,6 +311,7 @@ export default function TodoSection({
   const [editDifficulty, setEditDifficulty] = useState<Priority>('SO_CAP');
   const [editDueDate, setEditDueDate] = useState('');
   const [editLink, setEditLink] = useState('');
+  const [editReminderTime, setEditReminderTime] = useState('');
 
   const isLoggedIn = !!userProfile;
   const isSyncing = google.running.includes('tasks');
@@ -300,15 +320,28 @@ export default function TodoSection({
   const [activeAddColumnDate, setActiveAddColumnDate] = useState<string | null>(null);
   const [columnNewTitle, setColumnNewTitle] = useState('');
   const [columnLink, setColumnLink] = useState('');
+  const [columnReminderTime, setColumnReminderTime] = useState('');
   const [columnProject, setColumnProject] = useState('');
 
   // Top quick add modal
   const [showQuickAddModal, setShowQuickAddModal] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newLink, setNewLink] = useState('');
+  const [newReminderTime, setNewReminderTime] = useState('');
   const [todoDate, setTodoDate] = useState(getLocalDateString());
   const [todoProject, setTodoProject] = useState('');
   const [difficulty, setDifficulty] = useState<Priority>('SO_CAP');
+
+  // Android Notification & Widget Settings
+  const [showNotificationModal, setShowNotificationModal] = useState(false);
+  const [dailyReminder, setDailyReminder] = useState(() => loadDailyReminderConfig());
+  const [notifPermission, setNotifPermission] = useState<'granted' | 'denied' | 'prompt' | 'web'>('web');
+
+  useEffect(() => {
+    if (showNotificationModal) {
+      void getNotificationPermissionState().then(setNotifPermission);
+    }
+  }, [showNotificationModal]);
 
   // Track dragging
   const [draggedTodoId, setDraggedTodoId] = useState<string | null>(null);
@@ -437,10 +470,15 @@ export default function TodoSection({
     dueDate?: string,
     project?: string,
     difficulty: Priority = 'SO_CAP',
-    link?: string
+    link?: string,
+    reminderTime?: string
   ) => {
     const cleanLink = link?.trim() ? normalizeUrl(link) : undefined;
-    onAddTodo(title.trim(), difficulty, dueDate || undefined, undefined, project || '', cleanLink);
+    const cleanReminder = reminderTime?.trim() || undefined;
+    if (cleanReminder && isNativeAndroid()) {
+      void ensureNotificationPermission();
+    }
+    onAddTodo(title.trim(), difficulty, dueDate || undefined, undefined, project || '', cleanLink, cleanReminder);
   };
 
   // Excel Import Handlers (2-column: Date & Task)
@@ -701,11 +739,13 @@ export default function TodoSection({
     const prj = columnProject.trim();
     const title = columnNewTitle.trim();
     const link = columnLink.trim() ? normalizeUrl(columnLink) : undefined;
+    const reminder = columnReminderTime.trim() || undefined;
 
-    await scheduleTask(title, dateStr || undefined, prj, 'SO_CAP', link);
+    await scheduleTask(title, dateStr || undefined, prj, 'SO_CAP', link, reminder);
 
     setColumnNewTitle('');
     setColumnLink('');
+    setColumnReminderTime('');
     setActiveAddColumnDate(null);
   };
 
@@ -717,11 +757,13 @@ export default function TodoSection({
     const prj = todoProject.trim();
     const title = newTitle.trim();
     const link = newLink.trim() ? normalizeUrl(newLink) : undefined;
+    const reminder = newReminderTime.trim() || undefined;
 
-    await scheduleTask(title, todoDate || undefined, prj, difficulty, link);
+    await scheduleTask(title, todoDate || undefined, prj, difficulty, link, reminder);
 
     setNewTitle('');
     setNewLink('');
+    setNewReminderTime('');
     setDifficulty('SO_CAP');
     setShowQuickAddModal(false);
   };
@@ -734,6 +776,7 @@ export default function TodoSection({
     setEditDifficulty(getTodoPriority(todo));
     setEditDueDate(todo.dueDate || getLocalDateString());
     setEditLink(todo.link || '');
+    setEditReminderTime(todo.reminderTime || '');
   };
 
   const handleSaveEdit = async () => {
@@ -741,13 +784,18 @@ export default function TodoSection({
 
     const normDifficulty = normalizePriority(editDifficulty);
     const cleanLink = editLink.trim() ? normalizeUrl(editLink) : undefined;
+    const cleanReminder = editReminderTime.trim() || undefined;
+    if (cleanReminder && isNativeAndroid()) {
+      void ensureNotificationPermission();
+    }
     const updated: TodoItem = {
       ...editingTodo,
       title: editTitle.trim(),
       project: editProject.trim() || undefined,
       difficulty: normDifficulty,
       dueDate: editDueDate || undefined,
-      link: cleanLink
+      link: cleanLink,
+      reminderTime: cleanReminder
     };
 
     if (onUpdateTodo) {
@@ -880,7 +928,8 @@ export default function TodoSection({
         project: item.project || '',
         dayOffset,
         difficulty: item.difficulty || 'SO_CAP',
-        link: item.link
+        link: item.link,
+        reminderTime: item.reminderTime
       };
     });
 
@@ -899,14 +948,14 @@ export default function TodoSection({
     }
 
     try {
-      const blueprint: Array<{ title: string; project: string; dayOffset: number; difficulty: Priority; link?: string }> = JSON.parse(saved);
+      const blueprint: Array<{ title: string; project: string; dayOffset: number; difficulty: Priority; link?: string; reminderTime?: string }> = JSON.parse(saved);
       if (!Array.isArray(blueprint) || blueprint.length === 0) return;
 
       blueprint.forEach(entry => {
         const targetDate = weekDays[entry.dayOffset];
         if (targetDate) {
           const dateStr = getLocalDateString(targetDate);
-          onAddTodo(entry.title, entry.difficulty || 'SO_CAP', dateStr, undefined, entry.project, entry.link);
+          onAddTodo(entry.title, entry.difficulty || 'SO_CAP', dateStr, undefined, entry.project, entry.link, entry.reminderTime);
         }
       });
 
@@ -1013,6 +1062,7 @@ export default function TodoSection({
                 setActiveAddColumnDate(activeAddColumnDate === dateStr ? null : dateStr);
                 setColumnNewTitle('');
                 setColumnLink('');
+                setColumnReminderTime('');
                 setColumnProject('');
               }}
               className="p-0.5 rounded text-[#8C827A] hover:text-[#2C2825] hover:bg-white transition-colors cursor-pointer"
@@ -1042,18 +1092,29 @@ export default function TodoSection({
               }}
               className="w-full bg-[#FAF8F5] border border-[#E7E1D7] rounded-lg px-2 py-1 text-xs text-[#2C2825] focus:outline-none focus:border-[#2E6930]"
             />
-            <div className="flex items-center gap-1.5 bg-[#FAF8F5] border border-[#E7E1D7] rounded-lg px-2 py-1">
-              <Link2 className="w-3 h-3 text-[#8C827A] shrink-0" />
-              <input
-                type="text"
-                placeholder="Gắn link (tuỳ chọn)..."
-                value={columnLink}
-                onChange={(e) => setColumnLink(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleAddInColumn(dateStr);
-                }}
-                className="w-full bg-transparent text-[11px] text-[#2C2825] placeholder:text-[#A8A196] focus:outline-none"
-              />
+            <div className="flex items-center gap-1.5">
+              <div className="flex-1 min-w-0 flex items-center gap-1.5 bg-[#FAF8F5] border border-[#E7E1D7] rounded-lg px-2 py-1">
+                <Link2 className="w-3 h-3 text-[#8C827A] shrink-0" />
+                <input
+                  type="text"
+                  placeholder="Gắn link..."
+                  value={columnLink}
+                  onChange={(e) => setColumnLink(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleAddInColumn(dateStr);
+                  }}
+                  className="w-full bg-transparent text-[11px] text-[#2C2825] placeholder:text-[#A8A196] focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center gap-1 bg-[#FAF8F5] border border-[#E7E1D7] rounded-lg px-1.5 py-0.5 shrink-0" title="Giờ nhắc nhở (tuỳ chọn)">
+                <Bell className="w-3 h-3 text-[#8C827A] shrink-0" />
+                <input
+                  type="time"
+                  value={columnReminderTime}
+                  onChange={(e) => setColumnReminderTime(e.target.value)}
+                  className="bg-transparent text-[10px] text-[#2C2825] focus:outline-none cursor-pointer w-[62px]"
+                />
+              </div>
             </div>
             <div className="flex justify-between items-center gap-1">
               <select
@@ -1188,20 +1249,31 @@ export default function TodoSection({
                       )}
                     </div>
 
-                    {/* Attached Web Link Badge */}
-                    {taskUrl && (
-                      <div className="mt-1 flex items-center">
-                        <a
-                          href={taskUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-[#EEF4ED] text-[#2E6930] hover:bg-[#E2ECE0] border border-[#D5E5D3] max-w-full truncate transition-colors cursor-pointer group/link"
-                          title={taskUrl}
-                        >
-                          <ExternalLink className="w-2.5 h-2.5 shrink-0 group-hover/link:translate-x-0.5 transition-transform" />
-                          <span className="truncate">{getDisplayDomain(taskUrl)}</span>
-                        </a>
+                    {/* Attached Web Link & Reminder Badges */}
+                    {(taskUrl || (item.reminderTime && !item.isCompleted)) && (
+                      <div className="mt-1 flex items-center flex-wrap gap-1">
+                        {item.reminderTime && !item.isCompleted && (
+                          <span
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-[#FFF4E5] text-[#9A5B13] border border-[#F3DFC1]"
+                            title={`Nhắc lúc ${item.reminderTime}`}
+                          >
+                            <Bell className="w-2.5 h-2.5 shrink-0" />
+                            <span>{item.reminderTime}</span>
+                          </span>
+                        )}
+                        {taskUrl && (
+                          <a
+                            href={taskUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-[#EEF4ED] text-[#2E6930] hover:bg-[#E2ECE0] border border-[#D5E5D3] max-w-full truncate transition-colors cursor-pointer group/link"
+                            title={taskUrl}
+                          >
+                            <ExternalLink className="w-2.5 h-2.5 shrink-0 group-hover/link:translate-x-0.5 transition-transform" />
+                            <span className="truncate">{getDisplayDomain(taskUrl)}</span>
+                          </a>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1378,19 +1450,30 @@ export default function TodoSection({
                       )}
                     </div>
 
-                    {taskUrl && (
-                      <div className="mt-1 flex items-center">
-                        <a
-                          href={taskUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-[#EEF4ED] text-[#2E6930] hover:bg-[#E2ECE0] border border-[#D5E5D3] max-w-full truncate transition-colors cursor-pointer group/link"
-                          title={taskUrl}
-                        >
-                          <ExternalLink className="w-2.5 h-2.5 shrink-0 group-hover/link:translate-x-0.5 transition-transform" />
-                          <span className="truncate">{getDisplayDomain(taskUrl)}</span>
-                        </a>
+                    {(taskUrl || (item.reminderTime && !item.isCompleted)) && (
+                      <div className="mt-1 flex items-center flex-wrap gap-1">
+                        {item.reminderTime && !item.isCompleted && (
+                          <span
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-[#FFF4E5] text-[#9A5B13] border border-[#F3DFC1]"
+                            title={`Nhắc lúc ${item.reminderTime}`}
+                          >
+                            <Bell className="w-2.5 h-2.5 shrink-0" />
+                            <span>{item.reminderTime}</span>
+                          </span>
+                        )}
+                        {taskUrl && (
+                          <a
+                            href={taskUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-[#EEF4ED] text-[#2E6930] hover:bg-[#E2ECE0] border border-[#D5E5D3] max-w-full truncate transition-colors cursor-pointer group/link"
+                            title={taskUrl}
+                          >
+                            <ExternalLink className="w-2.5 h-2.5 shrink-0 group-hover/link:translate-x-0.5 transition-transform" />
+                            <span className="truncate">{getDisplayDomain(taskUrl)}</span>
+                          </a>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1602,6 +1685,25 @@ export default function TodoSection({
                         <span className="text-xs font-semibold text-[#2C2825] group-hover/item:text-[#2E6930]">Dán từ Excel</span>
                         <p className="text-[11px] text-[#8A8177] leading-tight mt-0.5">
                           Nhập tự động 2 cột Ngày & Công việc
+                        </p>
+                      </div>
+                    </button>
+
+                    {/* Item 4: Thông báo & Widget Android */}
+                    <button
+                      onClick={() => {
+                        setShowToolsDropdown(false);
+                        setShowNotificationModal(true);
+                      }}
+                      className="w-full flex items-start gap-2.5 p-2 rounded-xl text-left hover:bg-[#FFF8EB] transition-colors cursor-pointer group/item"
+                    >
+                      <div className="p-1.5 rounded-lg bg-[#FFF1D6] text-[#9A5B13] shrink-0 mt-0.5">
+                        <Smartphone className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <span className="text-xs font-semibold text-[#2C2825] group-hover/item:text-[#9A5B13]">Thông báo & Widget Android</span>
+                        <p className="text-[11px] text-[#8A8177] leading-tight mt-0.5">
+                          Nhắc sáng tự động, quyền thông báo & Widget
                         </p>
                       </div>
                     </button>
@@ -2350,6 +2452,33 @@ export default function TodoSection({
                   </div>
                 </div>
 
+                <div>
+                  <label className="text-[11px] font-semibold text-[#7A7268] block mb-1">
+                    Giờ nhắc nhở (tuỳ chọn)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 flex items-center gap-2 bg-[#FAF8F5] border border-[#E7E1D7] rounded-xl px-3 py-2 focus-within:border-[#2E6930]">
+                      <Bell className="w-3.5 h-3.5 text-[#8C827A] shrink-0" />
+                      <input
+                        type="time"
+                        value={newReminderTime}
+                        onChange={(e) => setNewReminderTime(e.target.value)}
+                        className="w-full bg-transparent text-xs text-[#2C2825] focus:outline-none cursor-pointer"
+                      />
+                    </div>
+                    {newReminderTime && (
+                      <button
+                        type="button"
+                        onClick={() => setNewReminderTime('')}
+                        className="px-2.5 py-2 text-xs text-[#7A7268] hover:text-[#2C2825] bg-[#FAF8F5] border border-[#E7E1D7] rounded-xl cursor-pointer"
+                        title="Xóa giờ nhắc"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
                 <div className="flex gap-2 pt-2 border-t border-[#EFECE6]">
                   <button
                     type="button"
@@ -2453,6 +2582,33 @@ export default function TodoSection({
                       }}
                       className="w-full bg-transparent text-xs text-[#2C2825] focus:outline-none placeholder:text-[#A8A196]"
                     />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-[#7A7268] block mb-1">
+                    Giờ nhắc nhở (tuỳ chọn)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 flex items-center gap-2 bg-[#FAF8F5] border border-[#E7E1D7] rounded-xl px-3 py-2 focus-within:border-[#2E6930]">
+                      <Bell className="w-3.5 h-3.5 text-[#8C827A] shrink-0" />
+                      <input
+                        type="time"
+                        value={editReminderTime}
+                        onChange={(e) => setEditReminderTime(e.target.value)}
+                        className="w-full bg-transparent text-xs text-[#2C2825] focus:outline-none cursor-pointer"
+                      />
+                    </div>
+                    {editReminderTime && (
+                      <button
+                        type="button"
+                        onClick={() => setEditReminderTime('')}
+                        className="px-2.5 py-2 text-xs text-[#7A7268] hover:text-[#2C2825] bg-[#FAF8F5] border border-[#E7E1D7] rounded-xl cursor-pointer"
+                        title="Xóa giờ nhắc"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -3349,6 +3505,138 @@ export default function TodoSection({
                       ? 'Đang thêm...'
                       : `Xác nhận thêm (${excelParsedRows.length} việc)`}
                   </span>
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+
+        {/* ANDROID NOTIFICATIONS & WIDGET MODAL */}
+        {showNotificationModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/40 backdrop-blur-xs">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-white border border-[#E7E1D7] rounded-2xl max-w-md w-full p-4 sm:p-6 shadow-xl space-y-4 max-h-[90dvh] overflow-y-auto"
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between pb-3 border-b border-[#E7E1D7]">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-[#FFF1D6] text-[#9A5B13] flex items-center justify-center border border-[#F3DFC1]">
+                    <Smartphone className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-[#2C2825]">Thông báo & Widget Android</h3>
+                    <p className="text-[11px] text-[#7A7268]">Nhắc việc đúng giờ và đồng bộ ra màn hình chính</p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setShowNotificationModal(false)}
+                  className="p-1 rounded-lg text-[#8C827A] hover:text-[#2C2825] hover:bg-[#FAF8F5] transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-3.5 text-xs">
+                <div className="p-3 bg-[#FAF8F5] border border-[#E7E1D7] rounded-xl space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      {dailyReminder.enabled ? (
+                        <Bell className="w-4 h-4 text-[#2E6930]" />
+                      ) : (
+                        <BellOff className="w-4 h-4 text-[#8C827A]" />
+                      )}
+                      <div>
+                        <div className="font-bold text-[#2C2825]">Nhắc kế hoạch mỗi sáng</div>
+                        <div className="text-[11px] text-[#7A7268]">Báo tổng số việc cần làm trong ngày</div>
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={dailyReminder.enabled}
+                      onChange={(e) => {
+                        const next = { ...dailyReminder, enabled: e.target.checked };
+                        setDailyReminder(next);
+                        saveDailyReminderConfig(next);
+                        void syncTaskNotifications(todoItems);
+                      }}
+                      className="w-4 h-4 accent-[#2E6930] cursor-pointer"
+                    />
+                  </div>
+
+                  {dailyReminder.enabled && (
+                    <div className="flex items-center justify-between pt-2 border-t border-[#ECE7DF]">
+                      <span className="text-[#5C554B] font-medium">Giờ gửi thông báo sáng</span>
+                      <input
+                        type="time"
+                        value={dailyReminder.time}
+                        onChange={(e) => {
+                          const next = { ...dailyReminder, time: e.target.value || '08:00' };
+                          setDailyReminder(next);
+                          saveDailyReminderConfig(next);
+                          void syncTaskNotifications(todoItems);
+                        }}
+                        className="bg-white border border-[#E7E1D7] rounded-lg px-2 py-1 text-xs text-[#2C2825] focus:outline-none focus:border-[#2E6930] cursor-pointer"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-3 bg-[#FAF8F5] border border-[#E7E1D7] rounded-xl space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-[#2C2825]">Quyền thông báo Android</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      notifPermission === 'granted'
+                        ? 'bg-[#EEF5EE] text-[#2E6930]'
+                        : notifPermission === 'denied'
+                          ? 'bg-rose-50 text-rose-700'
+                          : 'bg-amber-50 text-amber-800'
+                    }`}>
+                      {notifPermission === 'granted'
+                        ? 'Đã cấp quyền'
+                        : notifPermission === 'denied'
+                          ? 'Bị từ chối'
+                          : notifPermission === 'web'
+                            ? 'Trình duyệt Web'
+                            : 'Chưa cấp quyền'}
+                    </span>
+                  </div>
+                  {isNativeAndroid() ? (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const granted = await ensureNotificationPermission();
+                        setNotifPermission(granted ? 'granted' : 'denied');
+                        if (granted) void syncTaskNotifications(todoItems);
+                      }}
+                      className="w-full py-2 bg-[#2E6930] hover:bg-[#255527] text-white rounded-xl text-xs font-semibold cursor-pointer transition-colors"
+                    >
+                      Cấp quyền thông báo
+                    </button>
+                  ) : (
+                    <p className="text-[11px] text-[#7A7268] leading-relaxed">
+                      Bạn đang mở trên trình duyệt Web. Hãy cài file <strong>.apk</strong> của HUSTFlow trên Android để nhận nhắc việc offline và đặt Widget.
+                    </p>
+                  )}
+                </div>
+
+                <div className="p-3 bg-[#EEF5EE]/70 border border-[#D5E7D5] rounded-xl space-y-1 text-[11px] text-[#2C2825]">
+                  <div className="font-bold text-[#2E6930]">Cách đưa Widget ra màn hình chính Android:</div>
+                  <p className="text-[#5C554B] leading-relaxed">
+                    Nhấn giữ vùng trống trên màn hình chính → chọn <strong>Tiện ích (Widgets)</strong> → kéo tiện ích <strong>HUSTFlow</strong> ra ngoài. Tick thẳng vào từng việc trên Widget sẽ tự đồng bộ lại khi mở app.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-2 border-t border-[#EFECE6]">
+                <button
+                  type="button"
+                  onClick={() => setShowNotificationModal(false)}
+                  className="px-4 py-2 bg-[#FAF8F5] hover:bg-[#F2EFE9] text-[#2C2825] border border-[#E7E1D7] rounded-xl text-xs font-medium cursor-pointer transition-colors"
+                >
+                  Đóng
                 </button>
               </div>
             </motion.div>

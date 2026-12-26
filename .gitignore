@@ -6,3 +6,10 @@ firebase-applet-config.json
 !.env.example
 *.service-account.json
 .vercel
+android/app/build
+android/build
+android/.gradle
+android/local.properties
+android/capacitor-cordova-android-plugins/build
+android/app/src/main/assets/public
+

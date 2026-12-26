@@ -40,9 +40,22 @@ async function readBody(req: IncomingMessage & { body?: any }) {
   return JSON.parse(raw);
 }
 
+const isNativeOrigin = (o?: string) => o === 'https://localhost' || o === 'capacitor://localhost';
+
 export default async function google(req: IncomingMessage, res: ServerResponse) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Content-Type', 'application/json');
+  const reqOrigin = req.headers.origin;
+  if (isNativeOrigin(reqOrigin)) {
+    res.setHeader('Access-Control-Allow-Origin', reqOrigin!);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  }
+  if (req.method === 'OPTIONS') {
+    res.statusCode = 204;
+    return res.end();
+  }
   const send = (status: number, payload: object) => {
     res.statusCode = status;
     res.end(JSON.stringify(payload));
@@ -52,7 +65,7 @@ export default async function google(req: IncomingMessage, res: ServerResponse) 
   if (req.method !== 'POST') return send(405, { error: 'METHOD' });
   if (!enabled) return send(503, { error: 'CONFIG' });
   const origin = process.env.GOOGLE_APP_ORIGIN!;
-  if (req.headers.origin !== origin || !req.headers['content-type']?.startsWith('application/json')) {
+  if ((reqOrigin !== origin && !isNativeOrigin(reqOrigin)) || !req.headers['content-type']?.startsWith('application/json')) {
     return send(403, { error: 'ORIGIN' });
   }
 

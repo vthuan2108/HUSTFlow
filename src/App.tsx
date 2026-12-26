@@ -3,11 +3,18 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useProjectLibrary } from './lib/useProjectLibrary';
 import AIPanel from './components/AIPanel';
 import GradeSection from './components/GradeSection';
 import { useGoogleSync } from './lib/useGoogleSync';
+import {
+  isNativeAndroid,
+  initAndroidLifecycle,
+  syncAndroidWidget,
+  syncTaskNotifications,
+  consumeWidgetPendingToggles
+} from './lib/androidBridge';
 import {
   Task,
   Habit,
@@ -40,7 +47,7 @@ import ScheduleSection from './components/ScheduleSection';
 import CultivationManualsSection from './components/CultivationManualsSection';
 import WebBlockerModal from './components/WebBlockerModal';
 import StudocuModal from './components/StudocuModal';
-import { auth, initAuth, googleSignIn, logout as firebaseLogout } from './lib/firebase';
+import { auth, initAuth, googleSignIn, logout as firebaseLogout, completeNativeOAuthUrl } from './lib/firebase';
 import { saveUserDataToCloud, loadUserDataFromCloud, fetchLeaderboardFromCloud } from './lib/firestoreSync';
 import { User } from 'firebase/auth';
 import {
@@ -79,6 +86,39 @@ function getLocalDateString(d: Date = new Date()): string {
   const month = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+function calculateHabitStreak(history: Record<string, boolean>): number {
+  const today = new Date();
+  const todayStr = getLocalDateString(today);
+
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  const yesterdayStr = getLocalDateString(yesterday);
+
+  let startDate: Date | null = null;
+  if (history[todayStr]) {
+    startDate = today;
+  } else if (history[yesterdayStr]) {
+    startDate = yesterday;
+  } else {
+    return 0;
+  }
+
+  let streak = 0;
+  const curr = new Date(startDate);
+
+  while (true) {
+    const dateStr = getLocalDateString(curr);
+    if (history[dateStr]) {
+      streak++;
+      curr.setDate(curr.getDate() - 1);
+    } else {
+      break;
+    }
+  }
+
+  return streak;
 }
 
 function sanitizeLegacyBuggyLogs(logs: DailyLog[]): DailyLog[] {
@@ -1209,39 +1249,6 @@ export default function App() {
     setHabits(prev => [newHabit, ...prev]);
   };
 
-  const calculateHabitStreak = (history: Record<string, boolean>): number => {
-    const today = new Date();
-    const todayStr = getLocalDateString(today);
-    
-    const yesterday = new Date(today);
-    yesterday.setDate(today.getDate() - 1);
-    const yesterdayStr = getLocalDateString(yesterday);
-
-    let startDate: Date | null = null;
-    if (history[todayStr]) {
-      startDate = today;
-    } else if (history[yesterdayStr]) {
-      startDate = yesterday;
-    } else {
-      return 0;
-    }
-
-    let streak = 0;
-    let curr = new Date(startDate);
-
-    while (true) {
-      const dateStr = getLocalDateString(curr);
-      if (history[dateStr]) {
-        streak++;
-        curr.setDate(curr.getDate() - 1);
-      } else {
-        break;
-      }
-    }
-
-    return streak;
-  };
-
   const handleToggleHabitDay = (id: string, date: string) => {
     setHabits(prev => {
       return prev.map(h => {
@@ -1278,7 +1285,15 @@ export default function App() {
   };
 
   // --- TODO LIST HANDLERS ---
-  const handleAddTodo = (title: string, difficulty: Priority, dueDate?: string, googleTaskId?: string, project?: string, link?: string) => {
+  const handleAddTodo = (
+    title: string,
+    difficulty: Priority,
+    dueDate?: string,
+    googleTaskId?: string,
+    project?: string,
+    link?: string,
+    reminderTime?: string
+  ) => {
     const normPriority = normalizePriority(difficulty);
     const { tuViReward, linhThachReward } = getPriorityRewards(normPriority);
 
@@ -1290,11 +1305,12 @@ export default function App() {
       createdAt: new Date().toISOString(),
       tuViReward,
       linhThachReward,
-      dueDate: dueDate || getLocalDateString(),
+      dueDate: dueDate?.trim() || undefined,
       googleTaskId,
       difficulty: normPriority,
       project: project?.trim() || '',
-      link: link?.trim() || undefined
+      link: link?.trim() || undefined,
+      reminderTime: reminderTime?.trim() || undefined
     };
     google.tasks(prev => [newTodo, ...prev]);
   };
@@ -1354,11 +1370,49 @@ export default function App() {
       difficulty: normPriority,
       tuViReward,
       linhThachReward,
-      link: updatedTodo.link?.trim() || undefined
+      link: updatedTodo.link?.trim() || undefined,
+      reminderTime: updatedTodo.reminderTime?.trim() || undefined
     };
 
     google.tasks(prev => prev.map(t => t.id === updatedTodo.id ? finalTodo : t));
   };
+
+  // --- ANDROID BRIDGE SYNC (WIDGET & NOTIFICATIONS) ---
+  const todoItemsRef = useRef(todoItems);
+  todoItemsRef.current = todoItems;
+  const toggleTodoRef = useRef<(id: string) => void>(() => {});
+  toggleTodoRef.current = handleToggleTodo;
+
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    const applyPendingWidgetToggles = async () => {
+      const toggles = await consumeWidgetPendingToggles();
+      const entries = Object.entries(toggles);
+      if (entries.length === 0) return;
+      const currentTodos = todoItemsRef.current;
+      for (const [todoId, targetCompleted] of entries) {
+        const existing = currentTodos.find(t => t.id === todoId);
+        if (existing && Boolean(existing.isCompleted) !== Boolean(targetCompleted)) {
+          toggleTodoRef.current(todoId);
+        }
+      }
+    };
+    void applyPendingWidgetToggles();
+    return initAndroidLifecycle({
+      onResume: () => { void applyPendingWidgetToggles(); },
+      onOAuthUrl: url => { void completeNativeOAuthUrl(url).catch(e => alert(e.message)); },
+      onNotificationTap: () => setActiveTab('TODOS')
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    const timer = setTimeout(() => {
+      void syncAndroidWidget(todoItems);
+      void syncTaskNotifications(todoItems);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [todoItems]);
 
   // Challenges
   const handleAddChallenge = (title: string, targetValue: number, tuViReward: number, linhThachReward: number) => {

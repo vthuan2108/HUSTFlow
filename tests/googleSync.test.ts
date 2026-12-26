@@ -193,13 +193,26 @@ test('backend encrypts grants, trusts verified provider identity only, rejects f
     } }) },
     'google-auth-library': { OAuth2Client: Client }
   }, { process: { env } }).default;
-  async function invoke(action: string, jwt = '', origin = env.GOOGLE_APP_ORIGIN) {
-    const req = { method: 'POST', headers: { origin, 'content-type': 'application/json', authorization: 'Bearer ' + jwt },
+  async function invoke(action: string, jwt = '', origin = env.GOOGLE_APP_ORIGIN, method = 'POST') {
+    const req = { method, headers: { origin, 'content-type': 'application/json', authorization: 'Bearer ' + jwt },
       body: { action, code: 'abc', verifier: 'a'.repeat(43), uid: 'alice' } };
-    const res = { statusCode: 0, payload: {} as any, setHeader() {}, end(json: string) { this.payload = JSON.parse(json); } };
+    const headers: Record<string, string> = {};
+    const res = {
+      statusCode: 0,
+      headers,
+      payload: {} as any,
+      setHeader(k: string, v: string) { headers[k] = v; },
+      end(json?: string) { this.payload = json ? JSON.parse(json) : undefined; }
+    };
     await api(req, res);
     return res;
   }
+  const preflight = await invoke('exchange', '', 'https://localhost', 'OPTIONS');
+  assert.equal(preflight.statusCode, 204);
+  assert.equal(preflight.headers['Access-Control-Allow-Origin'], 'https://localhost');
+  const nativeExchange = await invoke('exchange', '', 'https://localhost');
+  assert.equal(nativeExchange.statusCode, 200);
+  assert.equal(nativeExchange.headers['Access-Control-Allow-Origin'], 'https://localhost');
   assert.equal((await invoke('exchange', '', 'https://wrong.test')).statusCode, 403);
   assert.equal((await invoke('exchange')).payload.idToken, 'google-id');
   assert.equal(JSON.stringify(store.get('alice')).includes('private-grant'), false);
