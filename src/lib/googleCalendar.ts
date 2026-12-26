@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { classCalendarPrefix, classCalendarId, classCalendarName, googleClassId, isUniName, mergeClassCalendars } from './timetable';
 import { CalendarGroup, CalendarEvent } from '../types';
 import { authenticatedGoogleFetch } from './firebase';
 
@@ -16,14 +17,24 @@ async function checkResponse(res: Response, errorLabel: string) {
   }
 }
 
+async function fetchPages(url: string, token: string, errorLabel: string): Promise<any[]> {
+  const page = new URL(url);
+  const items: any[] = [];
+  while (true) {
+    const res = await authenticatedGoogleFetch(page.toString(), token);
+    await checkResponse(res, errorLabel);
+    const data = await res.json();
+    items.push(...(data.items ?? []));
+    if (!data.nextPageToken) return items;
+    page.searchParams.set('pageToken', data.nextPageToken);
+  }
+}
+
 /**
  * Fetch list of calendars from Google Calendar
  */
 export async function fetchGoogleCalendars(token: string): Promise<any[]> {
-  const res = await authenticatedGoogleFetch('https://www.googleapis.com/calendar/v3/users/me/calendarList', token);
-  await checkResponse(res, 'Failed to fetch calendar list');
-  const data = await res.json();
-  return data.items || [];
+  return fetchPages('https://www.googleapis.com/calendar/v3/users/me/calendarList?showHidden=true', token, 'Failed to fetch calendar list');
 }
 
 /**
@@ -48,10 +59,7 @@ export async function fetchGoogleEvents(
   timeMax: string
 ): Promise<any[]> {
   const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}&singleEvents=true`;
-  const res = await authenticatedGoogleFetch(url, token);
-  await checkResponse(res, `Failed to fetch events for calendar ${calendarId}`);
-  const data = await res.json();
-  return data.items || [];
+  return fetchPages(url, token, 'Failed to fetch calendar events');
 }
 
 /**
@@ -62,7 +70,9 @@ export async function insertGoogleEvent(
   calendarId: string,
   event: Partial<CalendarEvent>
 ): Promise<any> {
+  const classId = event.id?.startsWith(classCalendarPrefix) ? googleClassId(event.id) : undefined;
   const resource = {
+    id: classId,
     summary: event.summary,
     description: event.description || '',
     start: event.start,
@@ -73,6 +83,12 @@ export async function insertGoogleEvent(
     method: 'POST',
     body: JSON.stringify(resource)
   });
+  if (classId && res.status === 409) {
+    const conflict = await res.json();
+    if (conflict.error?.errors?.some((item: { reason: string }) => item.reason === 'duplicate')) {
+      return { id: classId };
+    }
+  }
   await checkResponse(res, 'Failed to insert Google Calendar event');
   return await res.json();
 }
@@ -117,9 +133,6 @@ export async function deleteGoogleEvent(
   }
 }
 
-/**
- * Full bidirectional synchronization of Google Calendar groups (calendars) and events
- */
 const isLocalGroupId = (id: string): boolean => {
   return id.startsWith('group_') || id.startsWith('local_') || (!id.includes('@') && id !== 'primary');
 };
@@ -132,144 +145,108 @@ export async function syncGoogleCalendarData(
   localGroups: CalendarGroup[],
   localEvents: CalendarEvent[],
   timeMin: string,
-  timeMax: string
+  timeMax: string,
+  { uploadClasses = true } = {}
 ): Promise<{ syncedGroups: CalendarGroup[]; syncedEvents: CalendarEvent[] }> {
-  try {
-    // 1. Fetch Google Calendar list
-    const googleCalendars = await fetchGoogleCalendars(token);
-
-    const syncedGroups: CalendarGroup[] = [...localGroups];
-
-    // Merge Google Calendars with local groups
-    for (const gCal of googleCalendars) {
-      const exists = syncedGroups.some(g => g.id === gCal.id);
-      if (!exists) {
-        // Try to match primary or match secondary by name (summary) to link existing local placeholders
-        let localMatchIdx = -1;
-        if (gCal.primary) {
-          localMatchIdx = syncedGroups.findIndex(g => g.isPrimary || g.id === 'group_tasks');
-        } else {
-          localMatchIdx = syncedGroups.findIndex(g => isLocalGroupId(g.id) && g.summary.toLowerCase() === gCal.summary.toLowerCase());
-        }
-
-        if (localMatchIdx !== -1) {
-          syncedGroups[localMatchIdx].id = gCal.id;
-          syncedGroups[localMatchIdx].isPrimary = gCal.primary || false;
-        } else {
-          // Add as new calendar group
-          syncedGroups.push({
-            id: gCal.id,
-            summary: gCal.summary,
-            backgroundColor: gCal.backgroundColor || '#8b5cf6',
-            isSelected: true,
-            isPrimary: gCal.primary || false
-          });
-        }
-      }
+  const calendars = await fetchGoogleCalendars(token);
+  const remoteIds = new Set<string>(calendars.map(c => c.id));
+  const hasClasses = localGroups.some(g => g.id.startsWith(classCalendarPrefix)) ||
+    localEvents.some(e => e.id.startsWith(classCalendarPrefix));
+  let uniId: string | undefined;
+  if (hasClasses) {
+    const matches = calendars.filter(c => isUniName(c.summaryOverride || c.summary || ''));
+    const writable = matches.filter(c => ['owner', 'writer', 'writerWithoutPrivateAccess'].includes(c.accessRole));
+    const linked = writable.find(c => localGroups.some(g => g.id === c.id && isUniName(g.summary)));
+    const destination = linked ?? writable.find(c => c.accessRole === 'owner') ?? writable[0];
+    uniId = destination?.id;
+    if (uploadClasses && !uniId) {
+      if (matches.length) throw new Error('Bạn chưa có quyền ghi vào Uni calendar. Hãy kiểm tra quyền trên Google Calendar.');
+      const created = await createGoogleCalendar(token, classCalendarName);
+      uniId = created.id;
+      if (!uniId) throw new Error('Không tạo được Uni calendar.');
+      remoteIds.add(uniId);
     }
-
-    // Create local-only groups in Google Calendar
-    for (let i = 0; i < syncedGroups.length; i++) {
-      const group = syncedGroups[i];
-      if (isLocalGroupId(group.id)) {
-        try {
-          const newGCal = await createGoogleCalendar(token, group.summary);
-          syncedGroups[i] = {
-            ...group,
-            id: newGCal.id
-          };
-        } catch (err) {
-          console.error(`Failed to create calendar for group ${group.summary}:`, err);
-        }
-      }
-    }
-
-    // Map local events' calendarIds if their group IDs were updated to Google Calendar IDs
-    const mappedLocalEvents = localEvents.map(event => {
-      const matchIdx = localGroups.findIndex(g => g.id === event.calendarId);
-      if (matchIdx !== -1) {
-        const syncedGroup = syncedGroups[matchIdx];
-        if (syncedGroup && syncedGroup.id !== event.calendarId) {
-          return {
-            ...event,
-            calendarId: syncedGroup.id
-          };
-        }
-      }
-      return event;
-    });
-
-    // 2. Fetch Google Events for all selected groups
-    const syncedEvents: CalendarEvent[] = [];
-    const localOnlyEvents = mappedLocalEvents.filter(e => e.id.startsWith('local_') || e.id.startsWith('exam_')); // Keep virtual exams or local unsynced
-
-    // Push local-only events to Google if they are associated with a valid Google calendarId
-    for (const localEvent of localOnlyEvents) {
-      // Skip exams (exams are calculated from manuals state, no need to push them as separate calendar events unless desired. We skip to avoid duplicate exams on Google Calendar)
-      if (localEvent.id.startsWith('exam_')) {
-        syncedEvents.push(localEvent);
-        continue;
-      }
-      
-      const targetGroup = syncedGroups.find(g => g.id === localEvent.calendarId);
-      if (targetGroup && !isLocalGroupId(targetGroup.id)) {
-        try {
-          const newGEvent = await insertGoogleEvent(token, targetGroup.id, localEvent);
-          syncedEvents.push({
-            ...localEvent,
-            id: newGEvent.id,
-            calendarId: targetGroup.id
-          });
-        } catch (err) {
-          console.error(`Failed to push local event to Google:`, err);
-          syncedEvents.push(localEvent); // Keep it local for retry
-        }
-      } else {
-        syncedEvents.push(localEvent);
-      }
-    }
-
-    // Sync active calendars
-    for (const group of syncedGroups) {
-      if (!group.isSelected || group.id.startsWith('local_')) continue;
-
-      try {
-        const gEvents = await fetchGoogleEvents(token, group.id, timeMin, timeMax);
-
-        // Merge fetched Google events
-        for (const gEv of gEvents) {
-          if (gEv.status === 'cancelled') continue;
-
-          const existsIdx = syncedEvents.findIndex(e => e.id === gEv.id);
-          const mappedEvent: CalendarEvent = {
-            id: gEv.id,
-            calendarId: group.id,
-            summary: gEv.summary || 'Không có tiêu đề',
-            description: gEv.description || '',
-            start: {
-              dateTime: gEv.start?.dateTime,
-              date: gEv.start?.date
-            },
-            end: {
-              dateTime: gEv.end?.dateTime,
-              date: gEv.end?.date
-            }
-          };
-
-          if (existsIdx !== -1) {
-            syncedEvents[existsIdx] = mappedEvent;
-          } else {
-            syncedEvents.push(mappedEvent);
-          }
-        }
-      } catch (err) {
-        console.error(`Failed to sync events for calendar ${group.summary}:`, err);
-      }
-    }
-
-    return { syncedGroups, syncedEvents };
-  } catch (error) {
-    console.error('syncGoogleCalendarData error:', error);
-    return { syncedGroups: localGroups, syncedEvents: localEvents };
+    const merged = mergeClassCalendars(localGroups, localEvents, uniId ?? classCalendarId);
+    localGroups = merged.groups;
+    localEvents = merged.events;
   }
+
+  // Clone groups before linking so their old IDs remain available for event mapping.
+  const syncedGroups = localGroups.map(g => ({ ...g }));
+  for (const cal of calendars) {
+    if (cal.hidden || syncedGroups.some(g => g.id === cal.id)) continue;
+    const name = cal.summaryOverride || cal.summary;
+    const placeholder = syncedGroups.find(g => !remoteIds.has(g.id) && g.id !== classCalendarId &&
+      (cal.primary ? g.isPrimary || g.id === 'group_tasks' :
+        isLocalGroupId(g.id) && g.summary.toLowerCase() === name.toLowerCase()));
+    if (placeholder) {
+      placeholder.id = cal.id;
+      placeholder.isPrimary = !!cal.primary;
+    } else {
+      syncedGroups.push({
+        id: cal.id, summary: name, backgroundColor: cal.backgroundColor || '#8b5cf6',
+        isSelected: true, isPrimary: !!cal.primary
+      });
+    }
+  }
+
+  for (const group of syncedGroups) {
+    if (group.id === classCalendarId || remoteIds.has(group.id) || !isLocalGroupId(group.id)) continue;
+    const created = await createGoogleCalendar(token, group.summary);
+    group.id = created.id;
+    remoteIds.add(group.id);
+  }
+  const groupIds = new Map(localGroups.map((g, i) => [g.id, syncedGroups[i].id]));
+  const events = new Map<string, CalendarEvent>();
+  const key = (calendarId: string, id: string) => calendarId + '/' + id;
+  const from = Date.parse(timeMin);
+  const to = Date.parse(timeMax);
+
+  // Only replace the portion actually returned by a successful fetch. A later
+  // semester, a hidden calendar or a failed request must not erase saved classes.
+  const refreshed = new Set<string>();
+  for (const group of syncedGroups) {
+    if (!group.isSelected || !remoteIds.has(group.id)) continue;
+    try {
+      const remote = await fetchGoogleEvents(token, group.id, timeMin, timeMax);
+      for (const event of remote) {
+        if (event.status === 'cancelled') continue;
+        events.set(key(group.id, event.id), {
+          id: event.id, calendarId: group.id, summary: event.summary || 'Không có tiêu đề',
+          description: event.description || '',
+          start: event.start, end: event.end
+        });
+      }
+      refreshed.add(group.id);
+    } catch (error) {
+      console.warn('Không tải được lịch ' + group.summary, error);
+    }
+  }
+
+  for (const original of localEvents) {
+    const calendarId = groupIds.get(original.calendarId) ?? original.calendarId;
+    const event = { ...original, calendarId };
+    const localKey = key(calendarId, event.id);
+    if (!event.id.startsWith('local_')) {
+      const start = Date.parse(event.start.dateTime || event.start.date || '');
+      if (!events.has(localKey) && (event.id.startsWith('exam_') || !refreshed.has(calendarId) ||
+        !Number.isFinite(start) || start < from || start >= to)) events.set(localKey, event);
+      continue;
+    }
+
+    const isClass = event.id.startsWith(classCalendarPrefix);
+    if (isClass && events.has(key(calendarId, googleClassId(event.id)))) continue;
+    if (!remoteIds.has(calendarId) || (isClass && (!uploadClasses || calendarId !== uniId))) {
+      events.set(localKey, event);
+      continue;
+    }
+    try {
+      const saved = await insertGoogleEvent(token, calendarId, event);
+      events.set(key(calendarId, saved.id), { ...event, id: saved.id });
+    } catch (error) {
+      console.warn('Không gửi được sự kiện lên Google Calendar', error);
+      events.set(localKey, event);
+    }
+  }
+  return { syncedGroups, syncedEvents: [...events.values()] };
 }

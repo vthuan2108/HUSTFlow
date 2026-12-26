@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import ClassImport from './ClassImport';
+import { classCalendarPrefix, isClassEvent, mergeClassCalendars } from '../lib/timetable';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { CalendarGroup, CalendarEvent, CultivationManual, TodoItem } from '../types';
 import { 
@@ -66,6 +68,8 @@ export default function ScheduleSection({
   const [anchorDate, setAnchorDate] = useState(new Date());
   const [miniCalendarDate, setMiniCalendarDate] = useState(new Date());
   const [isSyncing, setIsSyncing] = useState(false);
+  const [showClassImport, setShowClassImport] = useState(false);
+  const firstImported = useRef<string | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showExamModal, setShowExamModal] = useState(false);
   const [newGroupTitle, setNewGroupTitle] = useState('');
@@ -113,7 +117,7 @@ export default function ScheduleSection({
 
   // Set default calendar ID for form if not set
   useEffect(() => {
-    if (calendarGroups.length > 0 && !formCalendarId) {
+    if (calendarGroups.length > 0 && !calendarGroups.some(g => g.id === formCalendarId)) {
       const primary = calendarGroups.find(g => g.isPrimary) || calendarGroups[0];
       setFormCalendarId(primary.id);
     }
@@ -235,6 +239,26 @@ export default function ScheduleSection({
     return events;
   }, [calendarEvents, calendarGroups, manuals]);
 
+  const addClasses = (events: CalendarEvent[]) => {
+    const first = events[0];
+    if (!first?.start.dateTime) return;
+    const merged = mergeClassCalendars(calendarGroups, [...calendarEvents, ...events]);
+    onUpdateCalendarGroups(merged.groups.map(g => g.id === merged.calendarId ? { ...g, isSelected: true } : g));
+    onUpdateCalendarEvents(merged.events);
+    const date = new Date(first.start.dateTime);
+    firstImported.current = first.id;
+    setAnchorDate(date);
+    setMiniCalendarDate(date);
+    setShowClassImport(false);
+  };
+
+  useEffect(() => {
+    if (firstImported.current) {
+      document.getElementById(firstImported.current)?.scrollIntoView({ block: 'center', inline: 'center' });
+      firstImported.current = null;
+    }
+  }, [calendarEvents]);
+
   // --- BIDIRECTIONAL SYNC TO GOOGLE CALENDAR ---
   const handleSyncGoogleCalendar = async () => {
     let token = getAccessToken();
@@ -272,7 +296,12 @@ export default function ScheduleSection({
       
       // Save locally
       localStorage.setItem('tlk_calendar_groups', JSON.stringify(result.syncedGroups));
-      alert('⚡ Google Calendar sync completed successfully!');
+      const pending = result.syncedEvents.filter(e => e.id.startsWith(classCalendarPrefix)).length;
+      if (pending) {
+        alert(`Còn ${pending} buổi chưa lên Uni calendar. Lịch vẫn được lưu trong HUSTFlow. Hãy đồng bộ lại.`);
+      } else {
+        alert('Đã đồng bộ Google Calendar.');
+      }
     } catch (err: any) {
       console.error(err);
       if (err?.message === 'GOOGLE_AUTH_401' || err?.message?.includes('401')) {
@@ -299,16 +328,19 @@ export default function ScheduleSection({
     const token = getAccessToken();
     if (token && calendarGroups.length > 0) {
       const syncQuietly = async () => {
+        setIsSyncing(true);
         try {
           const pastWindow = new Date();
           pastWindow.setMonth(pastWindow.getMonth() - 6);
           const futureWindow = new Date();
           futureWindow.setMonth(futureWindow.getMonth() + 6);
-          const result = await syncGoogleCalendarData(token, calendarGroups, calendarEvents, pastWindow.toISOString(), futureWindow.toISOString());
+          const result = await syncGoogleCalendarData(token, calendarGroups, calendarEvents, pastWindow.toISOString(), futureWindow.toISOString(), { uploadClasses: false });
           onUpdateCalendarGroups(result.syncedGroups);
           onUpdateCalendarEvents(result.syncedEvents);
         } catch (e) {
           console.warn('Quiet background calendar sync failed:', e);
+        } finally {
+          setIsSyncing(false);
         }
       };
       syncQuietly();
@@ -534,6 +566,7 @@ export default function ScheduleSection({
 
   const openEditModal = (event: CalendarEvent) => {
     setSelectedEvent(event);
+    setAssociatedTaskId('');
     setFormTitle(event.summary);
     setFormDescription(event.description || '');
     setFormCalendarId(event.calendarId);
@@ -620,7 +653,7 @@ export default function ScheduleSection({
       onUpdateCalendarEvents(updatedList);
       localStorage.setItem('tlk_calendar_events', JSON.stringify(updatedList));
 
-      if (token) {
+      if (token && !formCalendarId.startsWith(classCalendarPrefix)) {
         try {
           const gEv = await insertGoogleEvent(token, formCalendarId, newEvent);
           const fixedList = updatedList.map(ev => ev.id === localId ? { ...ev, id: gEv.id } : ev);
@@ -712,6 +745,9 @@ export default function ScheduleSection({
   return (
     <div className="space-y-6" id="schedule-weekly-root">
       
+      {showClassImport && (
+        <ClassImport existing={calendarEvents} onClose={() => setShowClassImport(false)} onAdd={addClasses} />
+      )}
       {/* ==================== TOP CONTROL AREA ==================== */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-5 bg-white border border-[#E7E1D7] p-3.5 md:p-5 rounded-2xl shadow-xs">
         
@@ -870,6 +906,11 @@ export default function ScheduleSection({
             Tạo sự kiện
           </button>
           
+          <button type="button" onClick={() => setShowClassImport(true)} disabled={isSyncing}
+            className="w-full py-2 border border-[#cee0ca] bg-[#f1f7ef] hover:bg-[#e7f0e4] text-[#2e6334] font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50">
+            <GraduationCap className="w-4 h-4" /> Thêm lớp học
+          </button>
+
           <button
             onClick={handleSyncGoogleCalendar}
             disabled={isSyncing}
@@ -1050,11 +1091,13 @@ export default function ScheduleSection({
                         const topPx = ((startMin - gridStartMin) / 60) * HOUR_HEIGHT;
                         const heightPx = ((endMin - startMin) / 60) * HOUR_HEIGHT;
 
-                        const startTimeStr = startD.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+                        const isClass = isClassEvent(event.id);
+                        const startTimeStr = startD.toLocaleTimeString(isClass ? 'vi-VN' : 'en-US', { hour: '2-digit', minute: '2-digit' });
 
                         return (
                           <div
                             key={event.id}
+                            id={isClass ? event.id : undefined}
                             draggable
                             onDragStart={(e) => handleDragStart(e, event)}
                             onMouseDown={(e) => e.stopPropagation()} // prevent triggering drag selection
@@ -1069,17 +1112,18 @@ export default function ScheduleSection({
                               width: `${width}%`,
                               backgroundColor: bg
                             }}
-                            className="absolute rounded-lg border border-black/15 p-1.5 shadow-xs text-white text-left select-none cursor-grab active:cursor-grabbing hover:shadow-sm hover:-translate-y-[0.5px] transition-all overflow-hidden flex flex-col z-10 hover:z-20 event-card"
-                            title={`${event.summary}\n${startTimeStr} (${endMin - startMin}m)`}
+                            className="absolute rounded-lg border border-black/15 p-1.5 shadow-xs text-[#fff] text-left select-none cursor-grab active:cursor-grabbing hover:shadow-sm hover:-translate-y-[0.5px] transition-all overflow-hidden flex flex-col z-10 hover:z-20 event-card"
+                            title={`${event.summary}\n${startTimeStr} (${endMin - startMin}m)${isClass ? '\n' + event.description : ''}`}
                           >
-                            <span className="text-[11px] font-semibold leading-tight truncate drop-shadow-xs">
+                            <span className={`text-[11px] font-semibold leading-tight drop-shadow-xs ${isClass ? 'line-clamp-3' : 'truncate'}`}>
                               {event.summary}
                             </span>
                             {heightPx > 40 && (
                               <span className="text-[9px] font-medium opacity-90 mt-0.5 font-mono drop-shadow-xs">
-                                {startTimeStr}
+                                {startTimeStr}{isClass && '–' + endD.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
                               </span>
                             )}
+                            {isClass && heightPx > 78 && <span className="text-[10px] mt-1">{event.description}</span>}
                           </div>
                         );
                       })}
@@ -1197,10 +1241,9 @@ export default function ScheduleSection({
                         onChange={(e) => setFormStartMinute(Number(e.target.value))}
                         className="bg-white border border-[#E7E1D7] rounded-lg p-1.5 text-[#2C2825] font-mono flex-1 cursor-pointer"
                       >
-                        <option value={0}>00</option>
-                        <option value={15}>15</option>
-                        <option value={30}>30</option>
-                        <option value={45}>45</option>
+                        {Array.from({ length: 60 }, (_, minute) => (
+                          <option key={minute} value={minute}>{String(minute).padStart(2, '0')}</option>
+                        ))}
                       </select>
                     </div>
                   </div>
@@ -1223,10 +1266,9 @@ export default function ScheduleSection({
                         onChange={(e) => setFormEndMinute(Number(e.target.value))}
                         className="bg-white border border-[#E7E1D7] rounded-lg p-1.5 text-[#2C2825] font-mono flex-1 cursor-pointer"
                       >
-                        <option value={0}>00</option>
-                        <option value={15}>15</option>
-                        <option value={30}>30</option>
-                        <option value={45}>45</option>
+                        {Array.from({ length: 60 }, (_, minute) => (
+                          <option key={minute} value={minute}>{String(minute).padStart(2, '0')}</option>
+                        ))}
                       </select>
                     </div>
                   </div>
