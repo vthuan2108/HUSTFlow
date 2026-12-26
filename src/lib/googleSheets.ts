@@ -12,18 +12,14 @@ const API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 async function sheetsApiCall(
   spreadsheetId: string,
   endpoint: string,
-  token: string,
+  uid: string,
   options: RequestInit = {}
 ) {
-  const response = await authenticatedGoogleFetch(`${API_BASE}/${spreadsheetId}${endpoint}`, token, options);
+  const response = await authenticatedGoogleFetch(`${API_BASE}/${spreadsheetId}${endpoint}`, uid, options);
 
   if (!response.ok) {
     const errorText = await response.text();
     console.error(`Google Sheets API Error on ${endpoint}:`, errorText);
-    if (response.status === 401) {
-      localStorage.removeItem('tlk_google_access_token');
-      throw new Error('GOOGLE_AUTH_401');
-    }
     throw new Error(`Google Sheets API Error: ${response.status} ${response.statusText}`);
   }
 
@@ -39,18 +35,13 @@ function parseVietnameseFloat(val: any): number {
   return isNaN(parsed) ? 0 : parsed;
 }
 
-// Convert JS float to Vietnamese string format (e.g. 8.5 -> "8,5")
-function formatVietnameseFloat(val: number): string {
-  if (val === undefined || val === null || isNaN(val)) return '';
-  return String(val).replace('.', ',');
-}
-
 // Fetch grades data from Google Sheets (A2:M100)
 export async function fetchGradesFromGoogle(
   spreadsheetId: string,
-  token: string
+  uid: string
 ): Promise<{ 
-  subjects: GradeSubject[]; 
+  subjects: GradeSubject[];
+  signature: string;
   semesterGpaList: SemesterGPA[]; 
   cpaOverall: number;
   passedCredits: number;
@@ -58,7 +49,7 @@ export async function fetchGradesFromGoogle(
 }> {
   try {
     // Read range A2:M100 which covers subjects and GPA/CPA summary starting from row 2
-    const data = await sheetsApiCall(spreadsheetId, '/values/A2:M100', token);
+    const data = await sheetsApiCall(spreadsheetId, '/values/A2:M100', uid);
     const rows: string[][] = data.values || [];
 
     const subjects: GradeSubject[] = [];
@@ -105,7 +96,7 @@ export async function fetchGradesFromGoogle(
       // Only import row as a subject if it has a valid semester and name
       if (semester && name) {
         subjects.push({
-          id: `grade_subj_${lineNum}_${Math.random().toString(36).substr(2, 5)}`,
+          id: `grade_subj_${lineNum}`,
           semester,
           name,
           credits: isNaN(credits) ? 0 : credits,
@@ -142,52 +133,53 @@ export async function fetchGradesFromGoogle(
       }
     });
 
-    return { subjects, semesterGpaList, cpaOverall, passedCredits, totalCredits };
+    const signature = JSON.stringify(rows.map(row => row.slice(0, 6)).filter(row => row.some(Boolean)));
+    return { subjects, semesterGpaList, cpaOverall, passedCredits, totalCredits, signature };
   } catch (error) {
     console.error('fetchGradesFromGoogle error:', error);
     throw error;
   }
 }
 
-// Clear and update subjects to Google Sheets (Columns A to F)
-export async function saveGradesToGoogle(
-  spreadsheetId: string,
-  token: string,
-  subjects: GradeSubject[]
-): Promise<boolean> {
-  try {
-    // 1. Clear Columns A to F from row 2 to 100
-    await sheetsApiCall(spreadsheetId, '/values/A2:F100:clear', token, {
-      method: 'POST'
-    });
+// A single atomic values.batchUpdate replaces A:F and clears stale trailing rows.
+// RAW preserves text (including leading '=') and writes scores as numbers in any locale.
+export async function saveGradesToGoogle(spreadsheetId: string, uid: string, subjects: GradeSubject[]) {
+  if (subjects.length > 99) throw new Error('Bảng điểm chỉ hỗ trợ tối đa 99 học phần.');
+  const values = Array.from({ length: 99 }, (_, i) => {
+    const s = subjects[i];
+    return s ? [s.semester, s.name, s.credits, s.processWeight, s.processScore, s.finalScore] : Array(6).fill('');
+  });
+  await sheetsApiCall(spreadsheetId, '/values:batchUpdate', uid, {
+    method: 'POST',
+    body: JSON.stringify({ valueInputOption: 'RAW', data: [{ range: 'A2:F100', values }] })
+  });
+}
 
-    // 2. Prepare 2D values array for writing
-    // We format floats using comma decimals (e.g. 0,5) to match Vietnamese Google Sheets locale
-    const values = subjects.map(s => [
-      s.semester,
-      s.name,
-      s.credits,
-      formatVietnameseFloat(s.processWeight),
-      formatVietnameseFloat(s.processScore),
-      formatVietnameseFloat(s.finalScore)
-    ]);
-
-    if (values.length === 0) return true;
-
-    // 3. Write back values to A2:F{2 + values.length - 1}
-    const endRow = 2 + values.length - 1;
-    await sheetsApiCall(spreadsheetId, `/values/A2:F${endRow}?valueInputOption=USER_ENTERED`, token, {
-      method: 'PUT',
-      body: JSON.stringify({
-        range: `A2:F${endRow}`,
-        majorDimension: 'ROWS',
-        values
-      })
-    });
-
-    return true;
-  } catch (error) {
-    console.error('saveGradesToGoogle error:', error);
-    return false;
+export async function syncGrades(uid: string, rawId: string, subjects: GradeSubject[], dirty: boolean, manual: boolean,
+  current: () => boolean) {
+  const id = rawId.match(/\/spreadsheets\/d\/([\w-]+)/)?.[1] || rawId.trim();
+  if (!/^[\w-]+$/.test(id)) throw new Error('ID Google Sheets không hợp lệ.');
+  const key = 'hf_sheet_base:' + uid + ':' + id;
+  const base = localStorage.getItem(key);
+  let remote = await fetchGradesFromGoogle(id, uid);
+  if (!current()) return;
+  if (dirty) {
+    if (base !== remote.signature && (base !== null || remote.signature !== '[]')) {
+      if (!manual) throw new Error('Bảng điểm khác bản trên Google. Mở Điểm số và bấm đồng bộ để chọn bản cần giữ.');
+      if (!confirm('Dữ liệu Google Sheets khác bản đã lưu. Ghi đè vùng A2:F100 bằng điểm trên máy? Nhấn Hủy để giữ nguyên cả hai bản.')) {
+        if (!confirm('Thay bản trên máy bằng Google Sheets? Nhấn Hủy để hoãn đồng bộ.')) throw new Error('Đã hoãn đồng bộ điểm.');
+        dirty = false;
+      }
+    }
+    if (dirty) {
+      if (!current()) return;
+      await saveGradesToGoogle(id, uid, subjects);
+      remote = await fetchGradesFromGoogle(id, uid);
+      if (remote.subjects.length !== subjects.length) throw new Error('Chưa xác nhận được dữ liệu đã ghi trên Sheets.');
+    }
+  } else if (!remote.subjects.length && subjects.length && (!manual || !confirm('Google Sheets đang trống. Xóa bảng điểm trên máy?'))) {
+    throw new Error('Google Sheets trống. Giữ nguyên điểm trên máy.');
   }
+  localStorage.setItem(key, remote.signature);
+  return current() ? remote : undefined;
 }

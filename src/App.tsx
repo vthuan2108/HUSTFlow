@@ -7,7 +7,7 @@ import { useState, useEffect } from 'react';
 import { useProjectLibrary } from './lib/useProjectLibrary';
 import AIPanel from './components/AIPanel';
 import GradeSection from './components/GradeSection';
-import { fetchGradesFromGoogle, saveGradesToGoogle } from './lib/googleSheets';
+import { useGoogleSync } from './lib/useGoogleSync';
 import {
   Task,
   Habit,
@@ -40,8 +40,7 @@ import ScheduleSection from './components/ScheduleSection';
 import CultivationManualsSection from './components/CultivationManualsSection';
 import WebBlockerModal from './components/WebBlockerModal';
 import StudocuModal from './components/StudocuModal';
-import { initAuth, googleSignIn, logout as firebaseLogout, getAccessToken, refreshGoogleAccessToken } from './lib/firebase';
-import { syncGoogleTasks, deleteTaskOnGoogle, patchTaskOnGoogle } from './lib/googleTasks';
+import { auth, initAuth, googleSignIn, logout as firebaseLogout } from './lib/firebase';
 import { saveUserDataToCloud, loadUserDataFromCloud, fetchLeaderboardFromCloud } from './lib/firestoreSync';
 import { User } from 'firebase/auth';
 import {
@@ -157,7 +156,6 @@ export default function App() {
     const saved = localStorage.getItem('tlk_semester_gpa_list');
     return saved ? JSON.parse(saved) : [];
   });
-  const [isSyncingGrades, setIsSyncingGrades] = useState(false);
   const [cpaOverall, setCpaOverall] = useState<number>(() => {
     return Number(localStorage.getItem('tlk_cpa_overall') || '0');
   });
@@ -457,20 +455,24 @@ export default function App() {
   const [leaderboard, setLeaderboard] = useState<any[]>([]);
   const [isFetchingLeaderboard, setIsFetchingLeaderboard] = useState<boolean>(false);
 
-  const [deletedGoogleTaskIds, setDeletedGoogleTaskIds] = useState<string[]>(() => {
-    const saved = localStorage.getItem('tlk_deleted_google_task_ids');
-    return saved ? JSON.parse(saved) : [];
-  });
-
-  useEffect(() => {
-    localStorage.setItem('tlk_deleted_google_task_ids', JSON.stringify(deletedGoogleTaskIds));
-  }, [deletedGoogleTaskIds]);
-
   // --- GOOGLE LOGIN & CLOUD SYNC STATES ---
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const projectLibrary = useProjectLibrary(currentUser?.uid);
   const [isCloudSyncing, setIsCloudSyncing] = useState<boolean>(false);
   const [hasLoadedFromCloud, setHasLoadedFromCloud] = useState<boolean>(false);
+  const google = useGoogleSync({
+    uid: currentUser?.uid, ready: hasLoadedFromCloud, tasks: todoItems, setTasks: setTodoItems,
+    groups: calendarGroups, setGroups: setCalendarGroups, events: calendarEvents, setEvents: setCalendarEvents,
+    sheet: spreadsheetId, dirty: isDirty, subjects: gradeSubjects,
+    applyGrades: data => {
+      setGradeSubjects(data.subjects);
+      setSemesterGpaList(data.semesterGpaList);
+      setCpaOverall(data.cpaOverall);
+      setPassedCredits(data.passedCredits);
+      setTotalCredits(data.totalCredits);
+      setIsDirty(false);
+    }
+  });
   const [isAIOpen, setIsAIOpen] = useState<boolean>(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
   const [isWebBlockerOpen, setIsWebBlockerOpen] = useState<boolean>(false);
@@ -649,32 +651,50 @@ export default function App() {
   // --- GOOGLE AUTH & CLOUD SYNC EFFECTS ---
   const handleGoogleSignIn = async () => {
     try {
-      const result = await googleSignIn();
-      if (result) {
-        await handleAuthSuccess(result.user);
-      }
-    } catch (e) {
-      alert('Google sign-in failed. Please verify domain authorization or try again.');
+      await googleSignIn();
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Đăng nhập Google thất bại.');
     }
   };
 
   const handleAuthSuccess = async (user: User) => {
+    setHasLoadedFromCloud(false);
     setCurrentUser(user);
     setIsCloudSyncing(true);
     try {
       const cloudData = await loadUserDataFromCloud(user.uid);
-      let baseTodos = todoItems;
+      if (auth.currentUser?.uid !== user.uid) return;
+      const owner = localStorage.getItem('hf_google_owner');
+      const switched = !!owner && owner !== user.uid;
+      if (switched) {
+        localStorage.setItem('hf_account_backup:' + owner, JSON.stringify({
+          todoItems, calendarGroups, calendarEvents, spreadsheetId, gradeSubjects, isDirty, semesterGpaList,
+          cpaOverall, passedCredits, totalCredits
+        }));
+        const saved = JSON.parse(localStorage.getItem('hf_account_backup:' + user.uid) || '{}');
+        setSpreadsheetId(saved.spreadsheetId || '');
+        setGradeSubjects(saved.gradeSubjects || []);
+        setSemesterGpaList(saved.semesterGpaList || []);
+        setPassedCredits(saved.passedCredits || 0);
+        setTotalCredits(saved.totalCredits || 0);
+        setCpaOverall(saved.cpaOverall || 0);
+        setIsDirty(Boolean(saved.isDirty));
+        setTodoItems(saved.todoItems || []);
+        setCalendarGroups(saved.calendarGroups || []);
+        setCalendarEvents(saved.calendarEvents || []);
+        localStorage.removeItem('tlk_deleted_google_task_ids');
+      }
+      localStorage.setItem('hf_google_owner', user.uid);
       if (cloudData) {
         const localLastUpdated = Number(localStorage.getItem('tlk_last_updated') || '0');
         const cloudLastUpdated = cloudData.lastUpdated || 0;
 
-        if (cloudLastUpdated >= localLastUpdated) {
+        if (switched || cloudLastUpdated >= localLastUpdated) {
           console.log(`☁️ Cloud is newer (${cloudLastUpdated} >= ${localLastUpdated}). Overwriting local state with cloud state.`);
           setUserName(cloudData.userName);
           setPlanningCompletedDate(cloudData.planningCompletedDate || planningCompletedDate);
           setReflectionCompletedDate(cloudData.reflectionCompletedDate || reflectionCompletedDate);
-          baseTodos = cloudData.todoItems || [];
-          setTodoItems(baseTodos);
+          setTodoItems(cloudData.todoItems || []);
           setHabits(cloudData.habits || []);
           setChallenges(cloudData.challenges || DEFAULT_CHALLENGES);
           setCultState(cloudData.cultState);
@@ -764,7 +784,7 @@ export default function App() {
           };
           await saveUserDataToCloud(user.uid, localData);
         }
-      } else {
+      } else if (!switched) {
         // Initial upload of current local state for new user
         const now = Date.now();
         localStorage.setItem('tlk_last_updated', String(now));
@@ -795,49 +815,7 @@ export default function App() {
         await saveUserDataToCloud(user.uid, localData);
       }
 
-      // --- AUTO SYNC GOOGLE TASKS ON RELOAD/MOUNT ---
-      const token = getAccessToken();
-      if (token) {
-        try {
-          const result = await syncGoogleTasks(token, baseTodos, deletedGoogleTaskIds);
-          setTodoItems(result.syncedTodos);
-          setDeletedGoogleTaskIds([]);
-          localStorage.setItem('tlk_todos', JSON.stringify(result.syncedTodos));
-          
-          const now = Date.now();
-          localStorage.setItem('tlk_last_updated', String(now));
-
-          // Instantly sync the new todo list back to Firestore
-          const updatedLocalData = {
-            userName: cloudData ? (cloudData.lastUpdated && cloudData.lastUpdated >= Number(localStorage.getItem('tlk_last_updated') || '0') ? cloudData.userName : userName) : userName,
-            planningCompletedDate: cloudData ? cloudData.planningCompletedDate : planningCompletedDate,
-            reflectionCompletedDate: cloudData ? cloudData.reflectionCompletedDate : reflectionCompletedDate,
-            todoItems: result.syncedTodos,
-            tasks: [],
-            habits: cloudData ? (cloudData.habits || []) : habits,
-            challenges,
-            cultState: {
-              ...(cloudData ? cloudData.cultState : cultState),
-              currentStreak: getStreakFromLogs(cloudData ? sanitizeLegacyBuggyLogs(cloudData.dailyLogs || []) : dailyLogs),
-            },
-            dailyLogs: cloudData ? sanitizeLegacyBuggyLogs(cloudData.dailyLogs || []) : dailyLogs,
-            ieltsLogs: cloudData ? (cloudData.ieltsLogs || []) : ieltsLogs,
-            ieltsTargets: cloudData ? (cloudData.ieltsTargets || { readingBand: 5.0, listeningBand: 5.0, overallBand: 5.0, targetDate: '' }) : ieltsTargets,
-            camBooksList: cloudData ? (cloudData.camBooksList || []) : camBooksList,
-            manuals: cloudData ? (cloudData.manuals || []) : manuals,
-            notes: cloudData ? (cloudData.notes || []) : notes,
-            gardenPlants: cloudData ? ((cloudData as any).gardenPlants || []) : gardenPlants,
-            timeBlocks: cloudData ? (cloudData.timeBlocks || []) : timeBlocks,
-            calendarGroups: cloudData ? (cloudData.calendarGroups || DEFAULT_CALENDAR_GROUPS) : calendarGroups,
-            calendarEvents: cloudData ? (cloudData.calendarEvents || []) : calendarEvents,
-            lastUpdated: now,
-          };
-          await saveUserDataToCloud(user.uid, updatedLocalData);
-        } catch (syncErr) {
-          console.error('Google Tasks automatic sync on reload failed:', syncErr);
-        }
-      }
-      setHasLoadedFromCloud(true);
+      if (auth.currentUser?.uid === user.uid) setHasLoadedFromCloud(true);
     } catch (error) {
       console.error('Error loading user data from cloud:', error);
     } finally {
@@ -846,26 +824,20 @@ export default function App() {
   };
 
   useEffect(() => {
-    const unsubscribe = initAuth(
-      async (user, _token) => {
-        await handleAuthSuccess(user);
-      },
-      () => {
-        setCurrentUser(null);
-        setHasLoadedFromCloud(false);
-      }
-    );
+    const unsubscribe = initAuth(handleAuthSuccess, () => {
+      setCurrentUser(null);
+      setHasLoadedFromCloud(false);
+    });
     return () => unsubscribe();
   }, []);
 
-  // Background interval to silently refresh Google Access Token every 10 minutes
   useEffect(() => {
-    if (!currentUser) return;
-    const interval = setInterval(async () => {
-      await refreshGoogleAccessToken();
-    }, 10 * 60 * 1000);
-    return () => clearInterval(interval);
-  }, [currentUser]);
+    if (!currentUser || hasLoadedFromCloud || isCloudSyncing) return;
+    const retry = () => void handleAuthSuccess(currentUser);
+    const timer = setTimeout(retry, 30000);
+    window.addEventListener('online', retry);
+    return () => { clearTimeout(timer); window.removeEventListener('online', retry); };
+  }, [currentUser, hasLoadedFromCloud, isCloudSyncing]);
 
   useEffect(() => {
     if (currentUser) {
@@ -1213,7 +1185,7 @@ export default function App() {
       dueDate: dueDate || getLocalDateString(),
       difficulty: normPriority
     };
-    setTodoItems(prev => [newTodo, ...prev]);
+    google.tasks(prev => [newTodo, ...prev]);
   };
 
   const handleToggleTask = (id: string) => {
@@ -1324,7 +1296,7 @@ export default function App() {
       project: project?.trim() || '',
       link: link?.trim() || undefined
     };
-    setTodoItems(prev => [newTodo, ...prev]);
+    google.tasks(prev => [newTodo, ...prev]);
   };
 
   const handleSyncTodos = (syncedTodos: TodoItem[]) => {
@@ -1338,11 +1310,11 @@ export default function App() {
         linhThachReward: t.linhThachReward || linhThachReward
       };
     });
-    setTodoItems(sanitized);
+    google.tasks(sanitized);
   };
 
   const handleToggleTodo = (id: string) => {
-    setTodoItems(prev => {
+    google.tasks(prev => {
       return prev.map(t => {
         if (t.id === id) {
           const nextCompleted = !t.isCompleted;
@@ -1358,19 +1330,6 @@ export default function App() {
             setCultState(c => ({ ...c, tasksCompletedCount: Math.max(0, c.tasksCompletedCount - 1) }));
           }
 
-          // Instantly sync to Google Tasks if linked and logged in
-          if (t.googleTaskId) {
-            const token = getAccessToken();
-            if (token) {
-              patchTaskOnGoogle(token, t.googleTaskId, {
-                isCompleted: nextCompleted,
-                completedAt: nextCompleted ? new Date().toISOString() : undefined
-              }).catch(err => {
-                console.warn('Instant Google Task toggle patch failed:', err);
-              });
-            }
-          }
-
           return {
             ...t,
             isCompleted: nextCompleted,
@@ -1383,22 +1342,7 @@ export default function App() {
   };
 
   const handleDeleteTodo = (id: string) => {
-    const todoToDelete = todoItems.find(t => t.id === id);
-    if (todoToDelete?.googleTaskId) {
-      setDeletedGoogleTaskIds(prev => {
-        if (prev.includes(todoToDelete.googleTaskId!)) return prev;
-        return [...prev, todoToDelete.googleTaskId!];
-      });
-
-      // Instantly delete from Google Tasks in background if logged in
-      const token = getAccessToken();
-      if (token) {
-        deleteTaskOnGoogle(token, todoToDelete.googleTaskId).catch(err => {
-          console.warn('Instant Google Task delete failed, will retry on sync:', err);
-        });
-      }
-    }
-    setTodoItems(prev => prev.filter(t => t.id !== id));
+    google.tasks(prev => prev.filter(t => t.id !== id));
   };
 
   const handleUpdateTodo = (updatedTodo: TodoItem) => {
@@ -1413,20 +1357,7 @@ export default function App() {
       link: updatedTodo.link?.trim() || undefined
     };
 
-    setTodoItems(prev => prev.map(t => t.id === updatedTodo.id ? finalTodo : t));
-
-    if (finalTodo.googleTaskId) {
-      const token = getAccessToken();
-      if (token) {
-        patchTaskOnGoogle(token, finalTodo.googleTaskId, {
-          title: finalTodo.title,
-          dueDate: finalTodo.dueDate,
-          notes: finalTodo.link || null
-        }).catch(err => {
-          console.warn('Instant Google Task update patch failed:', err);
-        });
-      }
-    }
+    google.tasks(prev => prev.map(t => t.id === updatedTodo.id ? finalTodo : t));
   };
 
   // Challenges
@@ -1530,59 +1461,6 @@ export default function App() {
   };
 
   // --- GRADE SYSTEM HANDLERS ---
-  // 2-Way Sync: If Web has unsaved local modifications (isDirty), PUSH to sheet first, then PULL. Otherwise, only PULL from sheet.
-  const handleSyncGrades = async () => {
-    if (!spreadsheetId) {
-      alert('Please configure your Spreadsheet ID before syncing!');
-      return;
-    }
-    const token = getAccessToken();
-    if (!token) {
-      alert('Google access token not found. Please click Google Sign In above to grant permissions.');
-      return;
-    }
-    setIsSyncingGrades(true);
-    try {
-      // 1. If Web has local modifications, push them to the Google Sheet first
-      if (isDirty && gradeSubjects.length > 0) {
-        await saveGradesToGoogle(spreadsheetId, token, gradeSubjects);
-      }
-
-      // 2. Pull the latest data from the Google Sheet (updates Web local data)
-      const data = await fetchGradesFromGoogle(spreadsheetId, token);
-      setGradeSubjects(data.subjects);
-      setSemesterGpaList(data.semesterGpaList);
-      setCpaOverall(data.cpaOverall);
-      if (data.passedCredits > 0) setPassedCredits(data.passedCredits);
-      if (data.totalCredits > 0) setTotalCredits(data.totalCredits);
-      
-      // Reset dirty state since everything is in sync now
-      setIsDirty(false);
-      alert('⚡ 2-way gradebook sync successful!');
-    } catch (e: any) {
-      console.error(e);
-      const is401 = e.status === 401 || 
-                    e.message === 'GOOGLE_AUTH_401' ||
-                    (e.message && (e.message.includes('401') || e.message.toLowerCase().includes('unauthorized') || e.message.toLowerCase().includes('invalid credential')));
-      if (is401) {
-        if (confirm('⚠️ Your Google session has expired (60-minute token).\n\nWould you like to sign in again to refresh access for all Google services (Tasks, Sheets, Calendar) and retry sync?')) {
-          try {
-            const res = await googleSignIn();
-            if (res?.accessToken) {
-              handleSyncGrades();
-            }
-          } catch (loginErr) {
-            alert('❌ Token renewal sign-in failed!');
-          }
-        }
-      } else {
-        alert(`❌ Sync failed: ${e.message || e}`);
-      }
-    } finally {
-      setIsSyncingGrades(false);
-    }
-  };
-
   const handleAddSubject = (subj: Omit<GradeSubject, 'id'>) => {
     const newSubj: GradeSubject = {
       ...subj,
@@ -1674,6 +1552,15 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+              {currentUser && (
+                <button type="button" title={google.status} aria-label={google.status}
+                  onClick={() => google.manual()}
+                  className="flex items-center gap-1.5 text-xs cursor-pointer rounded-md px-1 py-1 hover:bg-[#efece6]">
+                  <span className={'h-2 w-2 shrink-0 rounded-full ' + (google.reconnect ? 'bg-red-500' :
+                    google.running.length ? 'bg-sky-500' : google.status === 'Đã đồng bộ' ? 'bg-green-700' : 'bg-amber-500')} />
+                  <span className="hidden sm:block truncate max-w-44">{google.status}</span>
+                </button>
+              )}
               {/* Focus (Web Blocker) Button */}
               <button
                 onClick={() => setIsWebBlockerOpen(true)}
@@ -1727,8 +1614,8 @@ export default function App() {
                   onToggleTodo={handleToggleTodo}
                   onDeleteTodo={handleDeleteTodo}
                   onSyncTodos={handleSyncTodos}
-                  deletedGoogleTaskIds={deletedGoogleTaskIds}
-                  onClearDeletedGoogleTaskIds={() => setDeletedGoogleTaskIds([])}
+                  google={google}
+                  userProfile={currentUser}
                 />
               </div>
 
@@ -1754,12 +1641,14 @@ export default function App() {
               {/* Tab: Schedule */}
               <div className={activeTab !== 'SCHEDULE' ? 'hidden' : ''} id="schedule-tab-view">
                 <ScheduleSection
+                  google={google}
+                  userProfile={currentUser}
                   manuals={manuals}
                   onUpdateManuals={setManuals}
                   calendarGroups={calendarGroups}
-                  onUpdateCalendarGroups={setCalendarGroups}
+                  onUpdateCalendarGroups={google.groups}
                   calendarEvents={calendarEvents}
-                  onUpdateCalendarEvents={setCalendarEvents}
+                  onUpdateCalendarEvents={google.events}
                   todoItems={todoItems}
                 />
               </div>
@@ -1783,9 +1672,9 @@ export default function App() {
                   passedCredits={passedCredits}
                   totalCredits={totalCredits}
                   spreadsheetId={spreadsheetId}
-                  isSyncing={isSyncingGrades}
+                  isSyncing={google.running.includes('grades')}
                   onSaveSpreadsheetId={setSpreadsheetId}
-                  onSync={handleSyncGrades}
+                  onSync={async () => google.manual('grades')}
                   onAddSubject={handleAddSubject}
                   onUpdateSubject={handleUpdateSubject}
                   onDeleteSubject={handleDeleteSubject}
@@ -1846,16 +1735,16 @@ export default function App() {
                 ? calendarGroupId
                 : (calendarGroups.find(g => g.isPrimary) || calendarGroups[0])?.id || 'group_tasks';
               const newEvent: CalendarEvent = {
-                id: `event_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
+                id: `local_event_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
                 calendarId: matchedGroup,
                 summary,
                 start: { dateTime: startDate },
                 end: { dateTime: endDate }
               };
-              setCalendarEvents(prev => [...prev, newEvent]);
+              google.events(prev => [...prev, newEvent]);
             }}
             onUpdateCalendarEvent={(eventId, summary, startDate, endDate) => {
-              setCalendarEvents(prev => prev.map(evt => {
+              google.events(prev => prev.map(evt => {
                 if (evt.id === eventId) {
                   return {
                     ...evt,
@@ -1868,7 +1757,7 @@ export default function App() {
               }));
             }}
             onDeleteCalendarEvent={(eventId) => {
-              setCalendarEvents(prev => prev.filter(evt => evt.id !== eventId));
+              google.events(prev => prev.filter(evt => evt.id !== eventId));
             }}
             onCreateManual={(name, category, stages) => {
               const newManual: CultivationManual = {

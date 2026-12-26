@@ -4,7 +4,7 @@
  */
 
 import ClassImport from './ClassImport';
-import { classCalendarPrefix, isClassEvent, mergeClassCalendars } from '../lib/timetable';
+import { isClassEvent, mergeClassCalendars } from '../lib/timetable';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { CalendarGroup, CalendarEvent, CultivationManual, TodoItem } from '../types';
 import { 
@@ -20,10 +20,13 @@ import {
   RefreshCw,
   Check
 } from 'lucide-react';
-import { syncGoogleCalendarData, insertGoogleEvent, updateGoogleEvent, deleteGoogleEvent, createGoogleCalendar } from '../lib/googleCalendar';
-import { getAccessToken, googleSignIn, initAuth, logout } from '../lib/firebase';
+import { disconnectGoogle } from '../lib/firebase';
+import type { GoogleSync } from '../lib/useGoogleSync';
+import type { User } from 'firebase/auth';
 
 interface ScheduleSectionProps {
+  google: GoogleSync;
+  userProfile: User | null;
   manuals: CultivationManual[];
   onUpdateManuals: (updatedList: CultivationManual[]) => void;
   calendarGroups: CalendarGroup[];
@@ -57,6 +60,7 @@ function getLocalDateString(d: Date = new Date()): string {
 }
 
 export default function ScheduleSection({
+  google, userProfile,
   manuals,
   onUpdateManuals,
   calendarGroups,
@@ -67,7 +71,7 @@ export default function ScheduleSection({
 }: ScheduleSectionProps) {
   const [anchorDate, setAnchorDate] = useState(new Date());
   const [miniCalendarDate, setMiniCalendarDate] = useState(new Date());
-  const [isSyncing, setIsSyncing] = useState(false);
+  const isSyncing = google.running.includes('calendar');
   const [showClassImport, setShowClassImport] = useState(false);
   const firstImported = useRef<string | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -96,24 +100,7 @@ export default function ScheduleSection({
   // Drag position ref for moving events
   const dragOffsetRef = useRef<number>(0);
 
-  // Auth states
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [userProfile, setUserProfile] = useState<any>(null);
-
-  // Initialize auth state listener
-  useEffect(() => {
-    const unsubscribe = initAuth(
-      (user, _token) => {
-        setIsLoggedIn(true);
-        setUserProfile(user);
-      },
-      () => {
-        setIsLoggedIn(false);
-        setUserProfile(null);
-      }
-    );
-    return () => unsubscribe();
-  }, []);
+  const isLoggedIn = !!userProfile;
 
   // Set default calendar ID for form if not set
   useEffect(() => {
@@ -259,93 +246,7 @@ export default function ScheduleSection({
     }
   }, [calendarEvents]);
 
-  // --- BIDIRECTIONAL SYNC TO GOOGLE CALENDAR ---
-  const handleSyncGoogleCalendar = async () => {
-    let token = getAccessToken();
-    if (!token) {
-      try {
-        const res = await googleSignIn();
-        if (res) {
-          token = res.accessToken;
-        }
-      } catch (err) {
-        console.error('Failed to authenticate Google account:', err);
-        alert('⚠️ Failed to connect Google account!');
-        return;
-      }
-    }
-    if (!token) {
-      alert('Please connect your Google account to sync schedule!');
-      return;
-    }
-
-    setIsSyncing(true);
-    try {
-      // Calculate 1-year window (6 months past, 6 months future) for sync
-      const pastWindow = new Date(anchorDate);
-      pastWindow.setMonth(pastWindow.getMonth() - 6);
-      const futureWindow = new Date(anchorDate);
-      futureWindow.setMonth(futureWindow.getMonth() + 6);
-
-      const timeMin = pastWindow.toISOString();
-      const timeMax = futureWindow.toISOString();
-
-      const result = await syncGoogleCalendarData(token, calendarGroups, calendarEvents, timeMin, timeMax);
-      onUpdateCalendarGroups(result.syncedGroups);
-      onUpdateCalendarEvents(result.syncedEvents);
-      
-      // Save locally
-      localStorage.setItem('tlk_calendar_groups', JSON.stringify(result.syncedGroups));
-      const pending = result.syncedEvents.filter(e => e.id.startsWith(classCalendarPrefix)).length;
-      if (pending) {
-        alert(`Còn ${pending} buổi chưa lên Uni calendar. Lịch vẫn được lưu trong HUSTFlow. Hãy đồng bộ lại.`);
-      } else {
-        alert('Đã đồng bộ Google Calendar.');
-      }
-    } catch (err: any) {
-      console.error(err);
-      if (err?.message === 'GOOGLE_AUTH_401' || err?.message?.includes('401')) {
-        if (confirm('⚠️ Your Google session has expired (60-minute token).\n\nWould you like to sign in again to re-authenticate and sync now?')) {
-          try {
-            const res = await googleSignIn();
-            if (res?.accessToken) {
-              handleSyncGoogleCalendar();
-            }
-          } catch (loginErr) {
-            alert('❌ Token renewal failed!');
-          }
-        }
-      } else {
-        alert(`⚠️ Google Calendar sync error: ${err?.message || err}`);
-      }
-    } finally {
-      setIsSyncing(false);
-    }
-  };
-
-  // Sync Google on mount if token is available
-  useEffect(() => {
-    const token = getAccessToken();
-    if (token && calendarGroups.length > 0) {
-      const syncQuietly = async () => {
-        setIsSyncing(true);
-        try {
-          const pastWindow = new Date();
-          pastWindow.setMonth(pastWindow.getMonth() - 6);
-          const futureWindow = new Date();
-          futureWindow.setMonth(futureWindow.getMonth() + 6);
-          const result = await syncGoogleCalendarData(token, calendarGroups, calendarEvents, pastWindow.toISOString(), futureWindow.toISOString(), { uploadClasses: false });
-          onUpdateCalendarGroups(result.syncedGroups);
-          onUpdateCalendarEvents(result.syncedEvents);
-        } catch (e) {
-          console.warn('Quiet background calendar sync failed:', e);
-        } finally {
-          setIsSyncing(false);
-        }
-      };
-      syncQuietly();
-    }
-  }, []);
+  const handleSyncGoogleCalendar = () => google.manual('calendar', anchorDate);
 
   // Navigate weeks
   const prevWeek = () => {
@@ -425,17 +326,6 @@ export default function ScheduleSection({
     // Update local state optimistically
     const updatedEventsList = calendarEvents.map(ev => ev.id === eventId ? updatedEvent : ev);
     onUpdateCalendarEvents(updatedEventsList);
-    localStorage.setItem('tlk_calendar_events', JSON.stringify(updatedEventsList));
-
-    // Sync to Google in background if token exists
-    const token = getAccessToken();
-    if (token && !eventId.startsWith('local_')) {
-      try {
-        await updateGoogleEvent(token, foundEvent.calendarId, eventId, updatedEvent);
-      } catch (err) {
-        console.error('Failed to sync drag update to Google:', err);
-      }
-    }
   };
 
   // --- DRAG TO SELECT TIME RANGE ---
@@ -515,38 +405,21 @@ export default function ScheduleSection({
 
     const updatedGroups = [...calendarGroups, newGroup];
     onUpdateCalendarGroups(updatedGroups);
-    localStorage.setItem('tlk_calendar_groups', JSON.stringify(updatedGroups));
     setNewGroupTitle('');
-
-    // Push to Google Calendar in background
-    const token = getAccessToken();
-    if (token) {
-      try {
-        const gCal = await createGoogleCalendar(token, summary);
-        const fixedGroups = updatedGroups.map(g => g.id === localId ? { ...g, id: gCal.id } : g);
-        onUpdateCalendarGroups(fixedGroups);
-        localStorage.setItem('tlk_calendar_groups', JSON.stringify(fixedGroups));
-      } catch (err) {
-        console.error('Failed to sync calendar creation to Google:', err);
-      }
-    }
   };
 
   const handleToggleGroup = (groupId: string) => {
     const updated = calendarGroups.map(g => g.id === groupId ? { ...g, isSelected: !g.isSelected } : g);
     onUpdateCalendarGroups(updated);
-    localStorage.setItem('tlk_calendar_groups', JSON.stringify(updated));
   };
 
   const handleDeleteGroup = async (groupId: string) => {
     if (confirm('Are you sure you want to delete this calendar group? All events in this group will be deleted.')) {
       const updatedGroups = calendarGroups.filter(g => g.id !== groupId);
       onUpdateCalendarGroups(updatedGroups);
-      localStorage.setItem('tlk_calendar_groups', JSON.stringify(updatedGroups));
 
       const updatedEvents = calendarEvents.filter(e => e.calendarId !== groupId);
       onUpdateCalendarEvents(updatedEvents);
-      localStorage.setItem('tlk_calendar_events', JSON.stringify(updatedEvents));
     }
   };
 
@@ -604,8 +477,10 @@ export default function ScheduleSection({
     let end = {};
 
     if (formIsAllDay) {
+      const nextDay = new Date(formDate + 'T00:00:00Z');
+      nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+      end = { date: nextDay.toISOString().slice(0, 10) };
       start = { date: formDate };
-      end = { date: formDate };
     } else {
       const startIso = new Date(`${formDate}T${String(formStartHour).padStart(2, '0')}:${String(formStartMinute).padStart(2, '0')}:00`).toISOString();
       const endIso = new Date(`${formDate}T${String(formEndHour).padStart(2, '0')}:${String(formEndMinute).padStart(2, '0')}:00`).toISOString();
@@ -621,25 +496,14 @@ export default function ScheduleSection({
       end
     };
 
-    const token = getAccessToken();
-
     if (selectedEvent) {
       // Edit mode
       const updatedEvent = { ...selectedEvent, ...eventPayload } as CalendarEvent;
       const updatedList = calendarEvents.map(ev => ev.id === selectedEvent.id ? updatedEvent : ev);
       onUpdateCalendarEvents(updatedList);
-      localStorage.setItem('tlk_calendar_events', JSON.stringify(updatedList));
-
-      if (token && !selectedEvent.id.startsWith('local_')) {
-        try {
-          await updateGoogleEvent(token, selectedEvent.calendarId, selectedEvent.id, updatedEvent);
-        } catch (err) {
-          console.error(err);
-        }
-      }
     } else {
       // Create mode
-      const localId = `local_event_${Date.now()}`;
+      const localId = `local_event_${crypto.randomUUID()}`;
       const newEvent: CalendarEvent = {
         id: localId,
         calendarId: formCalendarId,
@@ -651,18 +515,6 @@ export default function ScheduleSection({
 
       const updatedList = [...calendarEvents, newEvent];
       onUpdateCalendarEvents(updatedList);
-      localStorage.setItem('tlk_calendar_events', JSON.stringify(updatedList));
-
-      if (token && !formCalendarId.startsWith(classCalendarPrefix)) {
-        try {
-          const gEv = await insertGoogleEvent(token, formCalendarId, newEvent);
-          const fixedList = updatedList.map(ev => ev.id === localId ? { ...ev, id: gEv.id } : ev);
-          onUpdateCalendarEvents(fixedList);
-          localStorage.setItem('tlk_calendar_events', JSON.stringify(fixedList));
-        } catch (err) {
-          console.error(err);
-        }
-      }
     }
 
     setShowAddModal(false);
@@ -670,18 +522,8 @@ export default function ScheduleSection({
 
   const handleDeleteEvent = async (eventId: string, calendarId: string) => {
     if (confirm('Are you sure you want to delete this event?')) {
-      const updated = calendarEvents.filter(ev => ev.id !== eventId);
+      const updated = calendarEvents.filter(ev => ev.id !== eventId || ev.calendarId !== calendarId);
       onUpdateCalendarEvents(updated);
-      localStorage.setItem('tlk_calendar_events', JSON.stringify(updated));
-
-      const token = getAccessToken();
-      if (token && !eventId.startsWith('local_')) {
-        try {
-          await deleteGoogleEvent(token, calendarId, eventId);
-        } catch (err) {
-          console.error(err);
-        }
-      }
       setShowAddModal(false);
     }
   };
@@ -880,12 +722,16 @@ export default function ScheduleSection({
           {isLoggedIn ? (
             <div className="flex items-center justify-between bg-[#FAF8F5] border border-[#E7E1D7] px-3 py-1.5 rounded-xl text-xs text-[#2C2825]">
               <div className="flex items-center gap-1.5 truncate">
-                <span className="w-2 h-2 rounded-full bg-[#2E6930] shrink-0" />
+                <span title={google.status} className={'w-2 h-2 rounded-full shrink-0 ' + (google.reconnect ? 'bg-red-500' :
+                  google.running.length ? 'bg-sky-500' : google.status === 'Đã đồng bộ' ? 'bg-green-700' : 'bg-amber-500')} />
                 <span className="font-medium truncate max-w-[120px]">{userProfile?.displayName || 'Đã kết nối'}</span>
               </div>
               <button
                 type="button"
-                onClick={logout}
+                onClick={() => {
+                  if (confirm('Thu hồi quyền đồng bộ Tasks, Calendar, Sheets và đăng xuất HUSTFlow?'))
+                    void disconnectGoogle().catch(e => alert(e.message));
+                }}
                 className="text-[10px] text-[#8C827A] hover:text-rose-600 cursor-pointer ml-1.5"
                 title="Ngắt kết nối Google"
               >

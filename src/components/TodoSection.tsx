@@ -38,8 +38,9 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { initAuth, googleSignIn, logout, getAccessToken } from '../lib/firebase';
-import { patchTaskOnGoogle, deleteTaskOnGoogle, pushTaskToGoogle, syncGoogleTasks } from '../lib/googleTasks';
+import { disconnectGoogle } from '../lib/firebase';
+import type { GoogleSync } from '../lib/useGoogleSync';
+import type { User } from 'firebase/auth';
 
 function getLocalDateString(d: Date = new Date()): string {
   const year = d.getFullYear();
@@ -229,8 +230,8 @@ interface TodoSectionProps {
   onToggleTodo: (id: string) => void;
   onDeleteTodo: (id: string) => void;
   onSyncTodos: (syncedTodos: TodoItem[]) => void;
-  deletedGoogleTaskIds?: string[];
-  onClearDeletedGoogleTaskIds?: () => void;
+  google: GoogleSync;
+  userProfile: User | null;
 }
 
 export const isGenericProject = (p?: string) => {
@@ -247,8 +248,7 @@ export default function TodoSection({
   onToggleTodo,
   onDeleteTodo,
   onSyncTodos,
-  deletedGoogleTaskIds = [],
-  onClearDeletedGoogleTaskIds
+  google, userProfile
 }: TodoSectionProps) {
   // Navigation & Date states
   const [weekOffset, setWeekOffset] = useState(0);
@@ -293,11 +293,8 @@ export default function TodoSection({
   const [editDueDate, setEditDueDate] = useState('');
   const [editLink, setEditLink] = useState('');
 
-  // Auth states
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [userProfile, setUserProfile] = useState<any>(null);
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const isLoggedIn = !!userProfile;
+  const isSyncing = google.running.includes('tasks');
 
   // Column quick add modal / popover
   const [activeAddColumnDate, setActiveAddColumnDate] = useState<string | null>(null);
@@ -397,7 +394,6 @@ export default function TodoSection({
       });
 
       const uniqueTodos: TodoItem[] = [];
-      const idsToDeleteOnGoogle: { id: string; listId?: string }[] = [];
 
       groups.forEach((items) => {
         if (items.length === 1) {
@@ -415,31 +411,10 @@ export default function TodoSection({
 
           const kept = sorted[0];
           uniqueTodos.push(kept);
-
-          for (let i = 1; i < sorted.length; i++) {
-            const dup = sorted[i];
-            if (dup.googleTaskId) {
-              idsToDeleteOnGoogle.push({ id: dup.googleTaskId, listId: dup.googleTaskListId });
-            }
-          }
         }
       });
 
       onSyncTodos(uniqueTodos);
-
-      // Clean from Google Tasks
-      if (isLoggedIn && idsToDeleteOnGoogle.length > 0) {
-        const token = getAccessToken();
-        if (token) {
-          for (const item of idsToDeleteOnGoogle) {
-            try {
-              await deleteTaskOnGoogle(token, item.id, item.listId);
-            } catch (e) {
-              console.warn('Failed to delete duplicate on Google Tasks:', e);
-            }
-          }
-        }
-      }
 
       setClipboardNotice(`Đã dọn dẹp thành công ${duplicateTodosCount} nhiệm vụ trùng lặp!`);
       setTimeout(() => setClipboardNotice(null), 3500);
@@ -450,112 +425,22 @@ export default function TodoSection({
     }
   };
 
-  // Initialize auth state
-  useEffect(() => {
-    const unsubscribe = initAuth(
-      (user, _token) => {
-        setIsLoggedIn(true);
-        setUserProfile(user);
-      },
-      () => {
-        setIsLoggedIn(false);
-        setUserProfile(null);
-      }
-    );
-    return () => unsubscribe();
-  }, []);
-
-  const handleSignIn = async () => {
-    try {
-      const user = await googleSignIn();
-      if (user) {
-        setIsLoggedIn(true);
-        setUserProfile(user);
-        const token = getAccessToken();
-        if (token) handleSync(token);
-      }
-    } catch (err) {
-      console.error('Google Sign In failed:', err);
-      setSyncMessage('Đăng nhập Google thất bại.');
-    }
-  };
-
-  const handleLogout = async () => {
-    setShowLogoutConfirm(true);
-  };
-
+  const handleSignIn = () => google.manual('tasks');
+  const handleLogout = () => setShowLogoutConfirm(true);
   const confirmLogout = async () => {
-    await logout();
-    setIsLoggedIn(false);
-    setUserProfile(null);
-    setSyncMessage('Đã ngắt kết nối Google Tasks.');
+    try { await disconnectGoogle(); }
+    catch (e) { alert(e instanceof Error ? e.message : 'Không ngắt được kết nối.'); }
     setShowLogoutConfirm(false);
   };
-
-  const handleSync = async (forcedToken?: string) => {
-    const token = forcedToken || getAccessToken();
-    if (!token) {
-      handleSignIn();
-      return;
-    }
-
-    setIsSyncing(true);
-    setSyncMessage('Đang đồng bộ với Google Tasks...');
-    try {
-      const result = await syncGoogleTasks(token, todoItems, deletedGoogleTaskIds);
-      onSyncTodos(result.syncedTodos);
-      if (onClearDeletedGoogleTaskIds) {
-        onClearDeletedGoogleTaskIds();
-      }
-      setSyncMessage(`Đã đồng bộ! Đã cập nhật ${result.addedCount + result.updatedCount} nhiệm vụ.`);
-    } catch (err: any) {
-      console.error('Sync failed:', err);
-      const errMsg = err?.message || '';
-      if (errMsg.includes('401')) {
-        await logout();
-        setIsLoggedIn(false);
-        setUserProfile(null);
-        setSyncMessage('Phiên làm việc Google Tasks hết hạn. Vui lòng kết nối lại!');
-      } else {
-        setSyncMessage('Lỗi đồng bộ. Vui lòng kiểm tra kết nối mạng!');
-      }
-    } finally {
-      setIsSyncing(false);
-      setTimeout(() => setSyncMessage(null), 4000);
-    }
-  };
-
-  // Helper to schedule a task to calendar and push to Google Tasks immediately if logged in
-  const scheduleTaskWithGoogleSync = async (
+  const scheduleTask = async (
     title: string,
     dueDate?: string,
     project?: string,
     difficulty: Priority = 'SO_CAP',
     link?: string
   ) => {
-    let gId: string | undefined = undefined;
     const cleanLink = link?.trim() ? normalizeUrl(link) : undefined;
-    if (isLoggedIn) {
-      const token = getAccessToken();
-      if (token) {
-        const tempTodo: TodoItem = {
-          id: `todo_temp`,
-          title: title.trim(),
-          type: 'DAY',
-          isCompleted: false,
-          createdAt: new Date().toISOString(),
-          tuViReward: 15,
-          linhThachReward: 5,
-          dueDate: dueDate || undefined,
-          difficulty,
-          project: project || '',
-          link: cleanLink
-        };
-        const pushedId = await pushTaskToGoogle(token, tempTodo);
-        if (pushedId) gId = pushedId;
-      }
-    }
-    onAddTodo(title.trim(), difficulty, dueDate || undefined, gId, project || '', cleanLink);
+    onAddTodo(title.trim(), difficulty, dueDate || undefined, undefined, project || '', cleanLink);
   };
 
   // Excel Import Handlers (2-column: Date & Task)
@@ -591,7 +476,7 @@ export default function TodoSection({
 
       for (const row of excelParsedRows) {
         if (!row.title.trim()) continue;
-        await scheduleTaskWithGoogleSync(
+        await scheduleTask(
           row.title.trim(),
           row.normalizedDate || undefined,
           prj,
@@ -618,7 +503,7 @@ export default function TodoSection({
 
   const handleDropOnDay = async (dateStr: string) => {
     if (draggedMasterTask) {
-      await scheduleTaskWithGoogleSync(draggedMasterTask.title, dateStr || undefined, draggedMasterTask.project);
+      await scheduleTask(draggedMasterTask.title, dateStr || undefined, draggedMasterTask.project);
       setDraggedMasterTask(null);
       return;
     }
@@ -630,12 +515,6 @@ export default function TodoSection({
       const updatedTodos = todoItems.map(t => {
         if (t.id === draggedTodoId) {
           const updated = { ...t, dueDate: dateStr || undefined };
-          if (t.googleTaskId && isLoggedIn) {
-            const token = getAccessToken();
-            if (token) {
-              patchTaskOnGoogle(token, t.googleTaskId, { title: t.title, dueDate: dateStr || undefined });
-            }
-          }
           return updated;
         }
         return t;
@@ -645,30 +524,13 @@ export default function TodoSection({
     setDraggedTodoId(null);
   };
 
-  const handleToggleTodoWithGoogleSync = async (todo: TodoItem) => {
+  const handleToggleTodo = async (todo: TodoItem) => {
     onToggleTodo(todo.id);
-
-    if (todo.googleTaskId && isLoggedIn) {
-      const token = getAccessToken();
-      if (token) {
-        await patchTaskOnGoogle(token, todo.googleTaskId, {
-          isCompleted: !todo.isCompleted,
-          completedAt: !todo.isCompleted ? new Date().toISOString() : undefined
-        });
-      }
-    }
   };
 
   const confirmDeleteTodo = async () => {
     if (!deletingTodo) return;
     onDeleteTodo(deletingTodo.id);
-
-    if (deletingTodo.googleTaskId && isLoggedIn) {
-      const token = getAccessToken();
-      if (token) {
-        await deleteTaskOnGoogle(token, deletingTodo.googleTaskId);
-      }
-    }
     setDeletingTodo(null);
   };
 
@@ -822,20 +684,6 @@ export default function TodoSection({
 
       // 1. Bulk sync remaining tasks to app state
       onSyncTodos(remainingTodos);
-
-      // 2. Propagate deletions to Google Tasks and App deletedGoogleTaskIds
-      const token = isLoggedIn ? getAccessToken() : null;
-      matchedBulkDeleteTodos.forEach(t => {
-        if (t.googleTaskId) {
-          onDeleteTodo(t.id);
-          if (token) {
-            deleteTaskOnGoogle(token, t.googleTaskId).catch(err => {
-              console.warn('Bulk delete Google Task error:', err);
-            });
-          }
-        }
-      });
-
       setShowBulkDeleteModal(false);
       setClipboardNotice(`Đã xóa thành công ${count} nhiệm vụ!`);
       setTimeout(() => setClipboardNotice(null), 3500);
@@ -854,7 +702,7 @@ export default function TodoSection({
     const title = columnNewTitle.trim();
     const link = columnLink.trim() ? normalizeUrl(columnLink) : undefined;
 
-    await scheduleTaskWithGoogleSync(title, dateStr || undefined, prj, 'SO_CAP', link);
+    await scheduleTask(title, dateStr || undefined, prj, 'SO_CAP', link);
 
     setColumnNewTitle('');
     setColumnLink('');
@@ -870,7 +718,7 @@ export default function TodoSection({
     const title = newTitle.trim();
     const link = newLink.trim() ? normalizeUrl(newLink) : undefined;
 
-    await scheduleTaskWithGoogleSync(title, todoDate || undefined, prj, difficulty, link);
+    await scheduleTask(title, todoDate || undefined, prj, difficulty, link);
 
     setNewTitle('');
     setNewLink('');
@@ -908,20 +756,6 @@ export default function TodoSection({
       const nextTodos = todoItems.map(t => t.id === updated.id ? updated : t);
       onSyncTodos(nextTodos);
     }
-
-    if (updated.googleTaskId && isLoggedIn) {
-      const token = getAccessToken();
-      if (token) {
-        patchTaskOnGoogle(token, updated.googleTaskId, {
-          title: updated.title,
-          dueDate: updated.dueDate,
-          notes: updated.link || null
-        }).catch(err => {
-          console.warn('Google Task edit sync failed:', err);
-        });
-      }
-    }
-
     setEditingTodo(null);
   };
 
@@ -940,7 +774,7 @@ export default function TodoSection({
         const targetDate = weekDays[dayIdx];
         if (targetDate) {
           const dateStr = getLocalDateString(targetDate);
-          await scheduleTaskWithGoogleSync(title, dateStr, projectName);
+          await scheduleTask(title, dateStr, projectName);
         }
       });
     }
@@ -1272,7 +1106,7 @@ export default function TodoSection({
                 >
                   {/* Round Checkbox (Green filled when done, delicate hollow when undone) */}
                   <button
-                    onClick={() => handleToggleTodoWithGoogleSync(item)}
+                    onClick={() => handleToggleTodo(item)}
                     className={`w-4 h-4 rounded-full flex items-center justify-center transition-all cursor-pointer shrink-0 ${
                       item.isCompleted
                         ? 'bg-[#2E6930] text-white shadow-2xs'
@@ -1500,7 +1334,7 @@ export default function TodoSection({
                   }`}
                 >
                   <button
-                    onClick={() => handleToggleTodoWithGoogleSync(item)}
+                    onClick={() => handleToggleTodo(item)}
                     className={`w-4 h-4 rounded-full flex items-center justify-center transition-all cursor-pointer shrink-0 ${
                       item.isCompleted
                         ? 'bg-[#2E6930] text-white shadow-2xs'
@@ -1779,7 +1613,8 @@ export default function TodoSection({
             {/* Google Tasks Sync */}
             {isLoggedIn ? (
               <div className="flex items-center gap-1.5 bg-[#FAF8F5] border border-[#E7E1D7] px-2.5 py-1 rounded-xl text-xs text-[#2C2825]">
-                <span className="w-2 h-2 rounded-full bg-[#2E6930]" />
+                <span title={google.status} className={'w-2 h-2 rounded-full shrink-0 ' + (google.reconnect ? 'bg-red-500' :
+                  google.running.length ? 'bg-sky-500' : google.status === 'Đã đồng bộ' ? 'bg-green-700' : 'bg-amber-500')} />
                 <span className="truncate max-w-[100px] font-medium">{userProfile?.displayName || 'Google'}</span>
                 <button
                   onClick={handleLogout}
@@ -1800,7 +1635,7 @@ export default function TodoSection({
             )}
 
             <button
-              onClick={() => handleSync()}
+              onClick={() => google.manual('tasks')}
               disabled={isSyncing}
               className="p-1.5 bg-[#FAF8F5] hover:bg-[#F2EFE9] text-[#2C2825] border border-[#E7E1D7] rounded-xl text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
               title="Đồng bộ nhiệm vụ"
@@ -1824,7 +1659,7 @@ export default function TodoSection({
 
       {/* Sync Status or Clipboard Notice Banner */}
       <AnimatePresence>
-        {(syncMessage || clipboardNotice) && (
+        {(clipboardNotice) && (
           <motion.div
             initial={{ opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
@@ -1832,7 +1667,7 @@ export default function TodoSection({
             className="bg-[#F0F7F0] border border-[#CFE4CF] text-[#2E6930] p-2.5 rounded-xl text-xs flex items-center gap-2"
           >
             <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{syncMessage || clipboardNotice}</span>
+            <span>{clipboardNotice}</span>
           </motion.div>
         )}
       </AnimatePresence>
@@ -2077,10 +1912,10 @@ export default function TodoSection({
                                     // Toggle the first incomplete instance or toggle all
                                     if (instances.length > 0) {
                                       const target = instances.find(t => !t.isCompleted) || instances[0];
-                                      handleToggleTodoWithGoogleSync(target);
+                                      handleToggleTodo(target);
                                     } else {
                                       // If not yet scheduled this week, schedule it for today and push to Google Tasks!
-                                      await scheduleTaskWithGoogleSync(mt.title, todayStr, project);
+                                      await scheduleTask(mt.title, todayStr, project);
                                     }
                                   }}
                                   className={`w-4 h-4 rounded-full flex items-center justify-center transition-all cursor-pointer shrink-0 ${
@@ -2693,9 +2528,9 @@ export default function TodoSection({
                 <div className="mx-auto w-10 h-10 rounded-full bg-[#FAF8F5] text-[#2C2825] border border-[#E7E1D7] flex items-center justify-center">
                   <LogOut className="w-5 h-5" />
                 </div>
-                <h3 className="text-sm font-bold text-[#2C2825]">Ngắt kết nối Google Tasks</h3>
+                <h3 className="text-sm font-bold text-[#2C2825]">Ngắt kết nối Google</h3>
                 <p className="text-xs text-[#7A7268] leading-relaxed">
-                  Bạn có chắc muốn ngắt kết nối với Google Tasks không?
+                  Thu hồi quyền đồng bộ Tasks, Calendar, Sheets và đăng xuất HUSTFlow trên trình duyệt này?
                 </p>
               </div>
 
@@ -2833,12 +2668,6 @@ export default function TodoSection({
                     const selectedSet = new Set(selectedRollOverIds);
                     const updated = todoItems.map(t => {
                       if (selectedSet.has(t.id)) {
-                        if (t.googleTaskId && isLoggedIn) {
-                          const token = getAccessToken();
-                          if (token) {
-                            patchTaskOnGoogle(token, t.googleTaskId, { dueDate: '' });
-                          }
-                        }
                         return { ...t, dueDate: undefined };
                       }
                       return t;
@@ -2861,12 +2690,6 @@ export default function TodoSection({
                     const selectedSet = new Set(selectedRollOverIds);
                     const updated = todoItems.map(t => {
                       if (selectedSet.has(t.id)) {
-                        if (t.googleTaskId && isLoggedIn) {
-                          const token = getAccessToken();
-                          if (token) {
-                            patchTaskOnGoogle(token, t.googleTaskId, { dueDate: todayStr });
-                          }
-                        }
                         return { ...t, dueDate: todayStr };
                       }
                       return t;
