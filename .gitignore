@@ -2,3 +2,7 @@ node_modules
 firebase-applet-config.json
 .env
 .env.local
+.env.*
+!.env.example
+*.service-account.json
+.vercel
