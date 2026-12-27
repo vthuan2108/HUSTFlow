@@ -1642,10 +1642,10 @@ export default function App() {
               {/* Studocu Downloader Button */}
               <button
                 onClick={() => setIsStudocuOpen(true)}
-                className="flex items-center gap-1.5 px-2 md:px-3 py-1.5 rounded-lg text-xs font-medium bg-[#F4EFE6] border border-[#E7E1D7] text-[#5C554B] hover:text-[#2C2825] hover:border-[#D3CBBF] transition-all shadow-sm"
+                className="flex items-center gap-1.5 p-2 md:px-3 md:py-1.5 rounded-lg text-xs font-medium text-[#5C554B] hover:text-[#2C2825] hover:bg-[#EFECE6] md:bg-[#F4EFE6] md:border md:border-[#E7E1D7] md:hover:border-[#D3CBBF] md:shadow-sm transition-all cursor-pointer"
                 title="Mở công cụ giải mã & tải tài liệu Studocu"
               >
-                <FileText className="w-3.5 h-3.5 text-[#B85D38]" />
+                <FileText className="w-4 h-4 md:w-3.5 md:h-3.5 text-[#B85D38]" />
                 <span className="hidden sm:inline">Studocu</span>
               </button>
 

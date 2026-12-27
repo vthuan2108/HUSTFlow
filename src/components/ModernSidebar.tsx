@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import {
   ListTodo,
   Calendar,
@@ -334,39 +335,49 @@ export default function ModernSidebar({
         {renderFooter(isCollapsed)}
       </aside>
 
-      {/* Mobile Slide-Over Drawer (< md) */}
-      {isMobileOpen && (
-        <div className="md:hidden fixed inset-0 z-50 flex">
-          <div
-            className="fixed inset-0 bg-[#2C2825]/40 backdrop-blur-[2px] transition-opacity"
-            onClick={onCloseMobile}
-            aria-hidden="true"
-          />
-          <aside
-            className="relative w-72 max-w-[85vw] h-dvh bg-[#F7F4EE] border-r border-[#E7E1D7] flex flex-col justify-between z-10 shadow-2xl select-none pt-safe pb-safe"
-            aria-label="Menu điều hướng"
-          >
-            {/* Top Header / Branding + Close */}
-            <div className="p-3.5 border-b border-[#E7E1D7] flex items-center justify-between">
-              {renderBranding()}
-              <button
-                type="button"
-                onClick={onCloseMobile}
-                className="p-1.5 rounded-lg text-[#797268] hover:text-[#2C2825] hover:bg-[#EFECE6] transition-colors cursor-pointer"
-                aria-label="Đóng menu"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      {/* Mobile Slide-Over Drawer (< md) with smooth spring animation */}
+      <AnimatePresence>
+        {isMobileOpen && (
+          <div className="md:hidden fixed inset-0 z-50 flex">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.22, ease: 'easeOut' }}
+              className="fixed inset-0 bg-[#2C2825]/40 backdrop-blur-[2px]"
+              onClick={onCloseMobile}
+              aria-hidden="true"
+            />
+            <motion.aside
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ type: 'spring', stiffness: 360, damping: 34, mass: 0.9 }}
+              className="relative w-72 max-w-[85vw] h-dvh bg-[#F7F4EE] border-r border-[#E7E1D7] flex flex-col justify-between z-10 shadow-2xl select-none pt-safe pb-safe will-change-transform"
+              aria-label="Menu điều hướng"
+            >
+              {/* Top Header / Branding + Close */}
+              <div className="p-3.5 border-b border-[#E7E1D7] flex items-center justify-between">
+                {renderBranding()}
+                <button
+                  type="button"
+                  onClick={onCloseMobile}
+                  className="p-1.5 rounded-lg text-[#797268] hover:text-[#2C2825] hover:bg-[#EFECE6] transition-colors cursor-pointer"
+                  aria-label="Đóng menu"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
-            {/* Navigation Menu & Tools */}
-            {renderNavAndTools(false, true)}
+              {/* Navigation Menu & Tools */}
+              {renderNavAndTools(false, true)}
 
-            {/* Bottom Profile & Google Sync Footer */}
-            {renderFooter(false)}
-          </aside>
-        </div>
-      )}
+              {/* Bottom Profile & Google Sync Footer */}
+              {renderFooter(false)}
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
     </>
   );
 }

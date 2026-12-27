@@ -395,20 +395,25 @@ export default function TodoSection({
   const [isDeduplicating, setIsDeduplicating] = useState(false);
   const [showToolsDropdown, setShowToolsDropdown] = useState(false);
   const toolsDropdownRef = useRef<HTMLDivElement>(null);
+  const [showMobileTools, setShowMobileTools] = useState(false);
+  const mobileToolsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (toolsDropdownRef.current && !toolsDropdownRef.current.contains(event.target as Node)) {
         setShowToolsDropdown(false);
       }
+      if (mobileToolsRef.current && !mobileToolsRef.current.contains(event.target as Node)) {
+        setShowMobileTools(false);
+      }
     }
-    if (showToolsDropdown) {
+    if (showToolsDropdown || showMobileTools) {
       document.addEventListener('mousedown', handleClickOutside);
     }
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, [showToolsDropdown]);
+  }, [showToolsDropdown, showMobileTools]);
 
   const handleDeduplicateTodos = async () => {
     if (duplicateTodosCount === 0 || isDeduplicating) return;
@@ -1490,9 +1495,565 @@ export default function TodoSection({
     );
   };
 
+  const getDayFullName = (index: number): string => {
+    switch (index) {
+      case 0: return 'Thứ 2';
+      case 1: return 'Thứ 3';
+      case 2: return 'Thứ 4';
+      case 3: return 'Thứ 5';
+      case 4: return 'Thứ 6';
+      case 5: return 'Thứ 7';
+      case 6: return 'Chủ nhật';
+      default: return '';
+    }
+  };
+
+  const renderMobileTaskCard = (item: TodoItem) => {
+    const displayProject = item.project || (!isGenericProject(item.googleTaskListName) ? item.googleTaskListName : '');
+    const taskUrl = getTaskUrl(item);
+
+    return (
+      <div
+        key={item.id}
+        className={`bg-white rounded-2xl px-3.5 py-3 border shadow-[0_1px_2px_rgba(44,40,37,0.04)] flex items-center gap-3 transition-all ${
+          item.isCompleted ? 'border-[#EFECE6] bg-white/75' : 'border-[#EAE4DA]'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => handleToggleTodo(item)}
+          className={`w-5 h-5 rounded-full flex items-center justify-center transition-all cursor-pointer shrink-0 ${
+            item.isCompleted
+              ? 'bg-[#2E6930] text-white shadow-2xs'
+              : 'border-[1.5px] border-[#B5ACA1] active:border-[#2E6930] bg-white'
+          }`}
+          aria-label={item.isCompleted ? 'Đánh dấu chưa hoàn thành' : 'Đánh dấu hoàn thành'}
+        >
+          {item.isCompleted && <Check className="w-3 h-3 stroke-[3]" />}
+        </button>
+
+        <div className="flex-1 min-w-0">
+          {displayProject && (
+            <span className="block text-[9.5px] font-bold uppercase tracking-wider text-[#8A8177] truncate mb-0.5">
+              {displayProject}
+            </span>
+          )}
+          <p className={`text-[14px] font-medium leading-snug break-words ${
+            item.isCompleted ? 'text-[#9A9188] line-through' : 'text-[#2C2825]'
+          }`}>
+            {item.title}
+          </p>
+          {(taskUrl || (item.reminderTime && !item.isCompleted)) && (
+            <div className="mt-1.5 flex items-center flex-wrap gap-1.5">
+              {item.reminderTime && !item.isCompleted && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10.5px] font-medium bg-[#FFF4E5] text-[#9A5B13] border border-[#F3DFC1]">
+                  <Bell className="w-2.5 h-2.5 shrink-0" />
+                  <span>{item.reminderTime}</span>
+                </span>
+              )}
+              {taskUrl && (
+                <a
+                  href={taskUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10.5px] font-medium bg-[#EEF4ED] text-[#2E6930] border border-[#D5E5D3] max-w-full truncate"
+                >
+                  <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                  <span className="truncate">{getDisplayDomain(taskUrl)}</span>
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => startEditing(item)}
+            className="p-2 text-[#8C827A] hover:text-[#2C2825] rounded-lg cursor-pointer"
+            aria-label="Chỉnh sửa"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setDeletingTodo(item)}
+            className="p-2 text-[#8C827A] hover:text-rose-600 rounded-lg cursor-pointer"
+            aria-label="Xóa"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  const renderMobileDayView = (dayDate: Date, dayIndex: number) => {
+    const dateStr = getLocalDateString(dayDate);
+    const isToday = dateStr === todayStr;
+    const dayItems = todoItems
+      .filter(item => item.dueDate === dateStr)
+      .sort((a, b) => (a.isCompleted !== b.isCompleted ? (a.isCompleted ? 1 : -1) : 0));
+    const completedCount = dayItems.filter(item => item.isCompleted).length;
+    const formattedDate = dayDate.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
+
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center justify-between px-0.5">
+          <div className="flex items-center gap-2">
+            <h2 className="text-[15px] font-bold text-[#2C2825]">
+              {getDayFullName(dayIndex)}, {formattedDate}
+            </h2>
+            {isToday && (
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#EEF5EE] text-[#2E6930]">
+                Hôm nay
+              </span>
+            )}
+          </div>
+          <span className="text-xs font-mono text-[#7A7268]">
+            {completedCount}/{dayItems.length}
+          </span>
+        </div>
+
+        {dayItems.length > 0 ? (
+          <div className="space-y-2">{dayItems.map(renderMobileTaskCard)}</div>
+        ) : (
+          <div className="py-12 flex flex-col items-center justify-center text-center space-y-2.5">
+            <div className="w-11 h-11 rounded-2xl bg-[#F2EFE9] text-[#9A9188] flex items-center justify-center">
+              <CheckCircle2 className="w-5 h-5" />
+            </div>
+            <div className="space-y-0.5">
+              <p className="text-sm font-semibold text-[#5C554B]">Chưa có việc nào</p>
+              <p className="text-xs text-[#9A9188]">Thảnh thơi hoặc thêm mục tiêu mới cho ngày này</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setTodoDate(dateStr);
+                setTodoProject('');
+                setShowQuickAddModal(true);
+              }}
+              className="mt-1 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#E7E1D7] text-xs font-semibold text-[#2E6930] shadow-2xs active:scale-95 transition-all cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Thêm việc cho {getDayShortName(dayIndex)}</span>
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderMobileBacklogView = () => (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between px-0.5">
+        <div className="flex items-center gap-2">
+          <Inbox className="w-4 h-4 text-[#7A7268]" />
+          <h2 className="text-[15px] font-bold text-[#2C2825]">Chưa xếp ngày</h2>
+        </div>
+        <span className="text-xs font-mono text-[#7A7268]">{backlogItems.length} việc</span>
+      </div>
+
+      {backlogItems.length > 0 ? (
+        <div className="space-y-2">{backlogItems.map(renderMobileTaskCard)}</div>
+      ) : (
+        <div className="py-12 flex flex-col items-center justify-center text-center space-y-2.5">
+          <div className="w-11 h-11 rounded-2xl bg-[#F2EFE9] text-[#9A9188] flex items-center justify-center">
+            <Inbox className="w-5 h-5" />
+          </div>
+          <p className="text-sm font-semibold text-[#5C554B]">Danh sách chờ đang trống</p>
+          <button
+            type="button"
+            onClick={() => {
+              setTodoDate('');
+              setTodoProject('');
+              setShowQuickAddModal(true);
+            }}
+            className="mt-1 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#E7E1D7] text-xs font-semibold text-[#2E6930] shadow-2xs active:scale-95 transition-all cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Thêm việc chưa xếp ngày</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+  const renderMobileAllWeekView = () => {
+    const sections = weekDays
+      .map((dayDate, idx) => {
+        const dateStr = getLocalDateString(dayDate);
+        const items = todoItems
+          .filter(item => item.dueDate === dateStr)
+          .sort((a, b) => (a.isCompleted !== b.isCompleted ? (a.isCompleted ? 1 : -1) : 0));
+        return { dayDate, idx, dateStr, items };
+      })
+      .filter(sec => sec.items.length > 0 || sec.dateStr === todayStr);
+
+    return (
+      <div className="space-y-5">
+        {sections.map(({ dayDate, idx, dateStr, items }) => {
+          const isToday = dateStr === todayStr;
+          const done = items.filter(i => i.isCompleted).length;
+          return (
+            <div key={dateStr} className="space-y-2">
+              <div className="flex items-center justify-between px-0.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#5C554B]">
+                    {getDayFullName(idx)} · {dayDate.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })}
+                  </span>
+                  {isToday && (
+                    <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full bg-[#EEF5EE] text-[#2E6930]">
+                      Hôm nay
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11px] font-mono text-[#8A8177]">{done}/{items.length}</span>
+              </div>
+              {items.length > 0 ? (
+                <div className="space-y-2">{items.map(renderMobileTaskCard)}</div>
+              ) : (
+                <p className="text-xs text-[#9A9188] px-0.5 py-1">Chưa có việc</p>
+              )}
+            </div>
+          );
+        })}
+
+        {backlogItems.length > 0 && (
+          <div className="space-y-2 pt-2 border-t border-[#ECE7DF]">
+            <div className="flex items-center justify-between px-0.5">
+              <span className="text-xs font-bold uppercase tracking-wider text-[#5C554B]">Chưa xếp ngày</span>
+              <span className="text-[11px] font-mono text-[#8A8177]">{backlogItems.length}</span>
+            </div>
+            <div className="space-y-2">{backlogItems.map(renderMobileTaskCard)}</div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
-    <div className="space-y-4" id="todo-section-container">
+    <div className="space-y-3 md:space-y-4" id="todo-section-container">
       {warning && <p role="alert" className="text-xs rounded-xl p-3 bg-amber-50 text-amber-900">{warning}</p>}
+
+      {/* ==================== MOBILE OPTION A HEADER (< md) ==================== */}
+      <div className="md:hidden space-y-2.5">
+        {/* Row 1: Single balanced control bar (Week nav on left, compact action icons on right) */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1 min-w-0">
+            <button
+              type="button"
+              onClick={() => setWeekOffset(prev => prev - 1)}
+              className="p-1.5 rounded-lg text-[#6B645C] hover:text-[#2C2825] hover:bg-[#EFECE6] cursor-pointer"
+              aria-label="Tuần trước"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="text-[13px] font-mono font-bold text-[#2C2825] tracking-tight">
+              {weekStartStr} – {weekEndStr}
+            </span>
+            <button
+              type="button"
+              onClick={() => setWeekOffset(prev => prev + 1)}
+              className="p-1.5 rounded-lg text-[#6B645C] hover:text-[#2C2825] hover:bg-[#EFECE6] cursor-pointer"
+              aria-label="Tuần sau"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+            {weekOffset !== 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setWeekOffset(0);
+                  const d = new Date().getDay();
+                  setMobileSelectedDay((d === 0 ? 6 : d - 1) as 0 | 1 | 2 | 3 | 4 | 5 | 6);
+                  setMobileTab('week');
+                }}
+                className="ml-0.5 px-2 py-0.5 rounded-full bg-[#EEF5EE] text-[#2E6930] text-[10.5px] font-bold cursor-pointer"
+              >
+                Hôm nay
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {overdueTodos.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedRollOverIds(overdueTodos.map(t => t.id));
+                  setShowRollOverModal(true);
+                }}
+                className="flex items-center gap-1 px-2 py-1 rounded-full bg-[#FFF3EC] text-[#B85D38] border border-[#F4DACB] text-[11px] font-bold cursor-pointer"
+                title="Chuyển việc quá hạn"
+              >
+                <CalendarClock className="w-3.5 h-3.5" />
+                <span>{overdueTodos.length}</span>
+              </button>
+            )}
+
+            {isLoggedIn ? (
+              <button
+                type="button"
+                onClick={() => google.manual('tasks')}
+                disabled={isSyncing}
+                className="relative p-2 rounded-xl text-[#5C554B] hover:bg-[#EFECE6] cursor-pointer disabled:opacity-50"
+                title={google.status}
+                aria-label="Đồng bộ Google Tasks"
+              >
+                <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-[#2E6930]' : ''}`} />
+                <span className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-[#FBF8F2] ${
+                  google.reconnect ? 'bg-red-500' : google.running.length ? 'bg-sky-500' : google.status === 'Đã đồng bộ' ? 'bg-green-700' : 'bg-amber-500'
+                }`} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSignIn}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-[#E7E1D7] text-[11px] font-semibold text-[#2C2825] cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5 text-[#2E6930]" />
+                <span>Google</span>
+              </button>
+            )}
+
+            <div className="relative" ref={mobileToolsRef}>
+              <button
+                type="button"
+                onClick={() => setShowMobileTools(prev => !prev)}
+                className={`relative p-2 rounded-xl transition-colors cursor-pointer ${
+                  showMobileTools ? 'bg-[#EAE5DC] text-[#2C2825]' : 'text-[#5C554B] hover:bg-[#EFECE6]'
+                }`}
+                aria-label="Mở công cụ"
+              >
+                <MoreHorizontal className="w-4 h-4" />
+                {duplicateTodosCount > 0 && (
+                  <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-amber-500" />
+                )}
+              </button>
+
+              <AnimatePresence>
+                {showMobileTools && (
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.95, y: -4 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.95, y: -4 }}
+                    transition={{ duration: 0.15 }}
+                    className="absolute right-0 top-full mt-1.5 w-60 bg-white border border-[#E7E1D7] rounded-2xl shadow-xl p-1.5 z-40 space-y-1"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMobileTools(false);
+                        setShowNotificationModal(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 p-2 rounded-xl text-left hover:bg-[#FFF8EB] cursor-pointer"
+                    >
+                      <div className="p-1.5 rounded-lg bg-[#FFF1D6] text-[#9A5B13] shrink-0">
+                        <Smartphone className="w-3.5 h-3.5" />
+                      </div>
+                      <span className="text-xs font-semibold text-[#2C2825]">Thông báo & Widget</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMobileTools(false);
+                        setExcelDefaultProject('Chung');
+                        setExcelPastedText('');
+                        setExcelParsedRows([]);
+                        setShowExcelImportModal(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 p-2 rounded-xl text-left hover:bg-[#EEF5EE] cursor-pointer"
+                    >
+                      <div className="p-1.5 rounded-lg bg-[#E2EFE2] text-[#2E6930] shrink-0">
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                      </div>
+                      <span className="text-xs font-semibold text-[#2C2825]">Dán từ Excel</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMobileTools(false);
+                        handleDeduplicateTodos();
+                      }}
+                      disabled={isDeduplicating || duplicateTodosCount === 0}
+                      className={`w-full flex items-center justify-between gap-2 p-2 rounded-xl text-left ${
+                        duplicateTodosCount > 0 ? 'hover:bg-amber-50 cursor-pointer' : 'opacity-45 cursor-not-allowed'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <div className="p-1.5 rounded-lg bg-amber-100 text-amber-700 shrink-0">
+                          <Sparkles className="w-3.5 h-3.5" />
+                        </div>
+                        <span className="text-xs font-semibold text-[#2C2825]">Xóa trùng lặp</span>
+                      </div>
+                      {duplicateTodosCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-bold">
+                          {duplicateTodosCount}
+                        </span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMobileTools(false);
+                        setShowBulkDeleteModal(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 p-2 rounded-xl text-left hover:bg-rose-50 cursor-pointer"
+                    >
+                      <div className="p-1.5 rounded-lg bg-rose-100 text-rose-600 shrink-0">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </div>
+                      <span className="text-xs font-semibold text-[#2C2825]">Xóa hàng loạt</span>
+                    </button>
+
+                    {isLoggedIn && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMobileTools(false);
+                          handleLogout();
+                        }}
+                        className="w-full flex items-center gap-2.5 p-2 rounded-xl text-left hover:bg-rose-50 border-t border-[#F2EFE9] mt-1 pt-2 cursor-pointer"
+                      >
+                        <div className="p-1.5 rounded-lg bg-stone-100 text-rose-600 shrink-0">
+                          <LogOut className="w-3.5 h-3.5" />
+                        </div>
+                        <span className="text-xs font-semibold text-rose-700">Ngắt kết nối Google</span>
+                      </button>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
+        </div>
+
+        {/* Row 2: Flat 7-day Calendar Strip (no card borders!) */}
+        <div className="grid grid-cols-7 text-center pt-0.5">
+          {weekDays.map((dayDate, idx) => {
+            const dateStr = getLocalDateString(dayDate);
+            const isToday = dateStr === todayStr;
+            const isSelected = mobileTab === 'week' && mobileSelectedDay === idx;
+            const dayTasks = todoItems.filter(item => item.dueDate === dateStr);
+            const allDone = dayTasks.length > 0 && dayTasks.every(item => item.isCompleted);
+
+            return (
+              <button
+                key={dateStr}
+                type="button"
+                onClick={() => {
+                  setMobileTab('week');
+                  setMobileSelectedDay(idx as 0 | 1 | 2 | 3 | 4 | 5 | 6);
+                }}
+                className="flex flex-col items-center gap-1 py-1 cursor-pointer group"
+              >
+                <span className={`text-[10.5px] font-semibold ${
+                  isSelected ? 'text-[#2E6930] font-bold' : isToday ? 'text-[#2E6930]' : 'text-[#8C827A]'
+                }`}>
+                  {getDayShortName(idx)}
+                </span>
+                <span className={`w-9 h-9 rounded-full flex items-center justify-center text-[13px] font-bold transition-all ${
+                  isSelected
+                    ? 'bg-[#2E6930] text-white shadow-sm'
+                    : isToday
+                      ? 'bg-[#EEF5EE] text-[#2E6930]'
+                      : 'text-[#2C2825] group-active:bg-[#EFECE6]'
+                }`}>
+                  {dayDate.getDate()}
+                </span>
+                <span className={`w-1.5 h-1.5 rounded-full ${
+                  dayTasks.length === 0
+                    ? 'bg-transparent'
+                    : allDone
+                      ? 'bg-[#2E6930]'
+                      : 'bg-[#C49048]'
+                }`} />
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Row 3: Ultra-slim progress line */}
+        <div className="flex items-center gap-2.5 px-0.5">
+          <div className="flex-1 bg-[#EAE5DC] h-1.5 rounded-full overflow-hidden">
+            <div
+              className="bg-[#2E6930] h-full rounded-full transition-all duration-500 ease-out"
+              style={{ width: `${weekPercent}%` }}
+            />
+          </div>
+          <span className="text-[10.5px] font-mono font-semibold text-[#7A7268] shrink-0">
+            {weekCompletedCount}/{weekTotalCount} · {weekPercent}%
+          </span>
+        </div>
+
+        {/* Row 4: Single unified segmented tab bar */}
+        <div className="grid grid-cols-4 gap-1 p-1 bg-[#EFECE6]/90 rounded-xl text-[11.5px] font-semibold">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileTab('week');
+              if (typeof mobileSelectedDay !== 'number') {
+                const todayIdx = weekDayStrings.indexOf(todayStr);
+                setMobileSelectedDay((todayIdx !== -1 ? todayIdx : 0) as 0 | 1 | 2 | 3 | 4 | 5 | 6);
+              }
+            }}
+            className={`py-1.5 rounded-lg transition-all cursor-pointer ${
+              mobileTab === 'week' && typeof mobileSelectedDay === 'number'
+                ? 'bg-white text-[#2E6930] shadow-xs font-bold'
+                : 'text-[#6B645C]'
+            }`}
+          >
+            Ngày
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileTab('week');
+              setMobileSelectedDay('all');
+            }}
+            className={`py-1.5 rounded-lg transition-all cursor-pointer ${
+              mobileTab === 'week' && mobileSelectedDay === 'all'
+                ? 'bg-white text-[#2E6930] shadow-xs font-bold'
+                : 'text-[#6B645C]'
+            }`}
+          >
+            Cả tuần
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileTab('week');
+              setMobileSelectedDay('backlog');
+            }}
+            className={`py-1.5 rounded-lg transition-all cursor-pointer truncate px-1 ${
+              mobileTab === 'week' && mobileSelectedDay === 'backlog'
+                ? 'bg-white text-[#2E6930] shadow-xs font-bold'
+                : 'text-[#6B645C]'
+            }`}
+          >
+            Chưa xếp{backlogItems.length > 0 ? ` (${backlogItems.length})` : ''}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab('projects')}
+            className={`py-1.5 rounded-lg transition-all cursor-pointer truncate px-1 ${
+              mobileTab === 'projects'
+                ? 'bg-white text-[#2E6930] shadow-xs font-bold'
+                : 'text-[#6B645C]'
+            }`}
+          >
+            Dự án{projects.length > 0 ? ` (${projects.length})` : ''}
+          </button>
+        </div>
+      </div>
+
+      {/* ==================== DESKTOP WEEK BANNER (>= md, unchanged) ==================== */}
+      <div className="hidden md:block">
       <WeekBanner>
         {/* Full-width Sleek Green Progress Bar */}
         <div className="flex items-center gap-4">
@@ -1758,6 +2319,7 @@ export default function TodoSection({
           </div>
         </div>
       </WeekBanner>
+      </div>
 
       {/* Sync Status or Clipboard Notice Banner */}
       <AnimatePresence>
@@ -1773,39 +2335,6 @@ export default function TodoSection({
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* MOBILE SUB-TABS (< md): Switch between Lịch tuần & Dự án */}
-      <div className="md:hidden flex items-center p-1 bg-[#F2EFE9] border border-[#E7E1D7] rounded-2xl">
-        <button
-          type="button"
-          onClick={() => setMobileTab('week')}
-          className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-            mobileTab === 'week'
-              ? 'bg-white text-[#2E6930] shadow-xs border border-[#E7E1D7]/70'
-              : 'text-[#7A7268] hover:text-[#2C2825]'
-          }`}
-        >
-          <Calendar className="w-3.5 h-3.5" />
-          <span>Lịch tuần</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setMobileTab('projects')}
-          className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-            mobileTab === 'projects'
-              ? 'bg-white text-[#2E6930] shadow-xs border border-[#E7E1D7]/70'
-              : 'text-[#7A7268] hover:text-[#2C2825]'
-          }`}
-        >
-          <ListChecks className="w-3.5 h-3.5" />
-          <span>Dự án</span>
-          {projects.length > 0 && (
-            <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-[#EDE8DF] text-[#6B645C]">
-              {projects.length}
-            </span>
-          )}
-        </button>
-      </div>
 
       {/* MAIN BEAVERPLANS SPLIT LAYOUT: LEFT DỰ ÁN, RIGHT TUẦN NÀY */}
       <div className="flex flex-col lg:flex-row gap-5 items-start">
@@ -2233,102 +2762,35 @@ export default function TodoSection({
 
         {/* RIGHT SECTION: TUẦN NÀY (~70%) */}
         <div className={`${mobileTab === 'week' ? 'block' : 'hidden'} md:block flex-1 w-full min-w-0 space-y-3`}>
-          {/* Header Row */}
-          <div className="flex items-center justify-between gap-2 px-1">
+          {/* Desktop Header Row (>= md) */}
+          <div className="hidden md:flex items-center justify-between gap-2 px-1">
             <span className="text-xs font-bold uppercase tracking-wider text-[#797268]">
               Tuần này
             </span>
             <div className="flex items-center gap-1.5 text-xs text-[#797268]">
-              <button
-                type="button"
-                onClick={() => setMobileSelectedDay('backlog')}
-                className={`md:hidden px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
-                  mobileSelectedDay === 'backlog'
-                    ? 'bg-[#2E6930] text-white border-[#2E6930]'
-                    : 'bg-white text-[#5C554B] border-[#E7E1D7]'
-                }`}
-              >
-                Chưa xếp ({backlogItems.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setMobileSelectedDay('all')}
-                className={`md:hidden px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
-                  mobileSelectedDay === 'all'
-                    ? 'bg-[#2E6930] text-white border-[#2E6930]'
-                    : 'bg-white text-[#5C554B] border-[#E7E1D7]'
-                }`}
-              >
-                Cả tuần
-              </button>
               <button
                 onClick={() => {
                   setWeekOffset(0);
                   const d = new Date().getDay();
                   setMobileSelectedDay((d === 0 ? 6 : d - 1) as 0 | 1 | 2 | 3 | 4 | 5 | 6);
                 }}
-                className="hover:text-[#2E6930] transition-colors cursor-pointer underline decoration-dotted text-[11px] md:text-xs"
+                className="hover:text-[#2E6930] transition-colors cursor-pointer underline decoration-dotted text-xs"
               >
-                Hôm nay
+                Xem hôm nay
               </button>
-              <span className="hidden sm:inline text-[#C5BEB4]">·</span>
-              <span className="hidden sm:inline text-[#8C827A]">kéo thả giữa các ngày để đổi lịch</span>
+              <span className="text-[#C5BEB4]">·</span>
+              <span className="text-[#8C827A]">kéo thả giữa các ngày để đổi lịch</span>
             </div>
           </div>
 
-          {/* Mobile Day Picker Strip (< md): 7 equal columns so T2..CN fit with zero horizontal overflow */}
-          <div className="md:hidden grid grid-cols-7 gap-1">
-            {weekDays.map((dayDate, idx) => {
-              const dateStr = getLocalDateString(dayDate);
-              const isToday = dateStr === todayStr;
-              const isSelected = mobileSelectedDay === idx;
-              const dayTasks = todoItems.filter(item => item.dueDate === dateStr);
-              const dayDone = dayTasks.filter(item => item.isCompleted).length;
-
-              return (
-                <button
-                  key={dateStr}
-                  type="button"
-                  onClick={() => setMobileSelectedDay(idx as 0 | 1 | 2 | 3 | 4 | 5 | 6)}
-                  className={`flex flex-col items-center justify-center min-w-0 px-1 py-1.5 rounded-xl border text-center transition-all cursor-pointer ${
-                    isSelected
-                      ? 'bg-[#2E6930] text-white border-[#2E6930] shadow-xs'
-                      : isToday
-                        ? 'bg-[#EEF5EE] text-[#2E6930] border-[#2E6930]/40'
-                        : 'bg-white text-[#5C554B] border-[#E7E1D7] hover:border-[#D5CDC2]'
-                  }`}
-                >
-                  <span className="text-[11px] font-bold leading-tight">{getDayShortName(idx)}</span>
-                  <span className={`text-[9px] font-mono leading-tight mt-0.5 ${isSelected ? 'text-white/85' : 'text-[#8C827A]'}`}>
-                    {dayDate.getDate()}/{dayDate.getMonth() + 1}
-                  </span>
-                  {dayTasks.length > 0 && (
-                    <span className={`text-[8px] font-mono mt-0.5 px-1 rounded-full ${
-                      isSelected
-                        ? 'bg-white/20 text-white'
-                        : dayDone === dayTasks.length
-                          ? 'bg-[#D8ECD8] text-[#245D26]'
-                          : 'bg-[#EDE8DF] text-[#6B645C]'
-                    }`}>
-                      {dayDone}/{dayTasks.length}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Mobile Single Day / All Week View (< md) */}
-          <div className="md:hidden space-y-3">
+          {/* Mobile Open Frameless Task View (< md) */}
+          <div className="md:hidden pt-1">
             {mobileSelectedDay === 'all' ? (
-              <>
-                {weekDays.map((dayDate, idx) => renderDayColumn(dayDate, idx))}
-                {renderBacklogColumn()}
-              </>
+              renderMobileAllWeekView()
             ) : mobileSelectedDay === 'backlog' ? (
-              renderBacklogColumn()
+              renderMobileBacklogView()
             ) : (
-              weekDays[mobileSelectedDay] && renderDayColumn(weekDays[mobileSelectedDay], mobileSelectedDay)
+              weekDays[mobileSelectedDay] && renderMobileDayView(weekDays[mobileSelectedDay], mobileSelectedDay)
             )}
           </div>
 
@@ -2348,18 +2810,25 @@ export default function TodoSection({
         </div>
       </div>
 
-      {/* Mobile-only Floating Action Button for Quick Add */}
+      {/* Mobile-only Circular Floating Action Button (+) */}
       <button
         type="button"
         onClick={() => {
           setTodoProject('');
+          if (mobileSelectedDay === 'backlog') {
+            setTodoDate('');
+          } else if (typeof mobileSelectedDay === 'number' && weekDays[mobileSelectedDay]) {
+            setTodoDate(getLocalDateString(weekDays[mobileSelectedDay]));
+          } else {
+            setTodoDate(getLocalDateString());
+          }
           setShowQuickAddModal(true);
         }}
-        className="md:hidden fixed bottom-20 right-4 z-20 flex items-center gap-1.5 px-4 py-3 bg-[#2E6930] hover:bg-[#255527] active:scale-95 text-white rounded-full text-xs font-bold shadow-lg shadow-[#2E6930]/25 transition-all cursor-pointer"
+        className="md:hidden fixed bottom-20 right-4 z-20 w-13 h-13 bg-[#2E6930] hover:bg-[#255527] active:scale-95 text-white rounded-full flex items-center justify-center shadow-lg shadow-[#2E6930]/30 transition-all cursor-pointer"
         aria-label="Thêm việc mới"
+        title="Thêm việc mới"
       >
-        <Plus className="w-4 h-4 stroke-[2.5]" />
-        <span>Thêm việc</span>
+        <Plus className="w-6 h-6 stroke-[2.5]" />
       </button>
 
       {/* QUICK ADD TASK MODAL */}
