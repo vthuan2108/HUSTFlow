@@ -1615,10 +1615,10 @@ export default function App() {
                   <span className="hidden sm:block truncate max-w-44">{google.status}</span>
                 </button>
               )}
-              {/* Focus (Web Blocker) Button */}
+              {/* Focus (Web Blocker) Button - Desktop Extension Only */}
               <button
                 onClick={() => setIsWebBlockerOpen(true)}
-                className={`flex items-center gap-1.5 px-2 md:px-3 py-1.5 rounded-lg text-xs font-medium border transition-all shadow-sm ${
+                className={`hidden md:flex items-center gap-1.5 px-2 md:px-3 py-1.5 rounded-lg text-xs font-medium border transition-all shadow-sm ${
                   isWebBlockerActive
                     ? 'bg-[#2E6930]/10 border-[#2E6930]/30 text-[#2E6930] hover:bg-[#2E6930]/20'
                     : 'bg-[#F4EFE6] border-[#E7E1D7] text-[#5C554B] hover:text-[#2C2825] hover:border-[#D3CBBF]'
@@ -1646,7 +1646,7 @@ export default function App() {
                 title="Mở công cụ giải mã & tải tài liệu Studocu"
               >
                 <FileText className="w-3.5 h-3.5 text-[#B85D38]" />
-                <span>Studocu</span>
+                <span className="hidden sm:inline">Studocu</span>
               </button>
 
               <div className="hidden sm:block h-4 w-px bg-[#E7E1D7] mx-1" />
@@ -1656,7 +1656,7 @@ export default function App() {
           </header>
 
           {/* Main Content Area */}
-          <main className="flex-1 overflow-y-auto p-3 pb-24 md:p-6 md:pb-6 bg-[#FBF8F2]">
+          <main className="flex-1 overflow-y-auto overflow-x-hidden p-3 pb-24 md:p-6 md:pb-6 bg-[#FBF8F2]">
             <div className="w-full max-w-[1600px] mx-auto space-y-6">
               {/* Tab: Tasks (Planner) */}
               <div className={activeTab !== 'TODOS' ? 'hidden' : ''} id="todos-tab-view">

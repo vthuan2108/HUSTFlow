@@ -10,6 +10,7 @@ import { CalendarGroup, CalendarEvent, CultivationManual, TodoItem } from '../ty
 import { 
   ChevronLeft, 
   ChevronRight, 
+  ChevronDown,
   Plus, 
   Trash2, 
   GraduationCap, 
@@ -77,6 +78,8 @@ export default function ScheduleSection({
   const [showAddModal, setShowAddModal] = useState(false);
   const [showExamModal, setShowExamModal] = useState(false);
   const [newGroupTitle, setNewGroupTitle] = useState('');
+  const [showMobileControls, setShowMobileControls] = useState(false);
+  const [mobileViewMode, setMobileViewMode] = useState<'day' | 'week'>('day');
   
   // Selected event for editing
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
@@ -585,13 +588,61 @@ export default function ScheduleSection({
   };
 
   return (
-    <div className="space-y-6" id="schedule-weekly-root">
+    <div className="space-y-4 md:space-y-6" id="schedule-weekly-root">
       
       {showClassImport && (
         <ClassImport existing={calendarEvents} onClose={() => setShowClassImport(false)} onAdd={addClasses} />
       )}
+
+      {/* ==================== MOBILE QUICK ACTION BAR (< md) ==================== */}
+      <div className="md:hidden flex items-center gap-1.5 bg-white border border-[#E7E1D7] p-2 rounded-2xl shadow-xs">
+        <button
+          type="button"
+          onClick={() => openAddModalForTime(getLocalDateString(anchorDate), 8)}
+          className="flex-1 py-2 px-2.5 bg-[#2E6930] hover:bg-[#255527] text-white font-semibold text-xs rounded-xl flex items-center justify-center gap-1 transition-colors shadow-xs cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5 shrink-0" />
+          <span>Sự kiện</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowClassImport(true)}
+          disabled={isSyncing}
+          className="flex-1 py-2 px-2.5 border border-[#cee0ca] bg-[#f1f7ef] hover:bg-[#e7f0e4] text-[#2e6334] font-semibold text-xs rounded-xl flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+        >
+          <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+          <span>Lớp học</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleSyncGoogleCalendar}
+          disabled={isSyncing}
+          className="p-2 bg-[#FAF8F5] hover:bg-[#F2EFE9] text-[#2C2825] border border-[#E7E1D7] rounded-xl transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+          title="Đồng bộ Google Calendar"
+          aria-label="Đồng bộ Google Calendar"
+        >
+          <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-[#2E6930]' : 'text-[#7A7268]'}`} />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowMobileControls(prev => !prev)}
+          className={`py-2 px-2.5 rounded-xl border text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer shrink-0 ${
+            showMobileControls
+              ? 'bg-[#EAE5DC] text-[#2C2825] border-[#D5CDC2]'
+              : 'bg-[#FAF8F5] text-[#5C554B] border-[#E7E1D7]'
+          }`}
+          title="Mở lịch tháng & danh mục lịch"
+        >
+          <span>Lịch</span>
+          <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showMobileControls ? 'rotate-180' : ''}`} />
+        </button>
+      </div>
+
       {/* ==================== TOP CONTROL AREA ==================== */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-5 bg-white border border-[#E7E1D7] p-3.5 md:p-5 rounded-2xl shadow-xs">
+      <div className={`${showMobileControls ? 'grid' : 'hidden'} md:grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-5 bg-white border border-[#E7E1D7] p-3.5 md:p-5 rounded-2xl shadow-xs`}>
         
         {/* Left Col: Mini Month Calendar with Nav Arrows */}
         <div className="bg-[#FAF8F5] p-3 rounded-xl border border-[#E7E1D7]">
@@ -680,7 +731,7 @@ export default function ScheduleSection({
                       style={{ backgroundColor: group.isSelected ? group.backgroundColor : 'transparent', borderColor: group.backgroundColor }} 
                       className="w-3 h-3 rounded-full border flex items-center justify-center transition-colors shrink-0"
                     >
-                      {group.isSelected && <Check className="w-2 h-2 text-white stroke-[3px]" />}
+                      {group.isSelected && <Check className="w-2 h-2 text-[#fff] stroke-[3px]" />}
                     </span>
                     <span className="truncate max-w-[90px]">{group.summary}</span>
                   </button>
@@ -773,34 +824,62 @@ export default function ScheduleSection({
       <div className="flex flex-col min-w-0 w-full">
         
         {/* Controls header */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 md:gap-4 bg-white border border-[#E7E1D7] p-3 md:p-4 rounded-2xl shadow-xs mb-4">
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-            <button
-              onClick={setToday}
-              className="px-3.5 py-1.5 bg-[#FAF8F5] border border-[#E7E1D7] rounded-xl text-xs font-semibold text-[#2C2825] uppercase tracking-wider hover:bg-[#F2EFE9] transition-all cursor-pointer"
-            >
-              Hôm nay
-            </button>
-            <div className="flex items-center gap-1">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2.5 md:gap-4 bg-white border border-[#E7E1D7] p-3 md:p-4 rounded-2xl shadow-xs mb-3 md:mb-4">
+          <div className="flex flex-wrap items-center justify-between w-full sm:w-auto gap-2 sm:gap-3">
+            <div className="flex items-center gap-1.5 sm:gap-2.5">
               <button
-                onClick={prevWeek}
-                className="p-1.5 bg-[#FAF8F5] border border-[#E7E1D7] rounded-lg hover:bg-[#F2EFE9] text-[#7A7268] hover:text-[#2C2825] cursor-pointer"
+                onClick={setToday}
+                className="px-3 py-1.5 bg-[#FAF8F5] border border-[#E7E1D7] rounded-xl text-xs font-semibold text-[#2C2825] uppercase tracking-wider hover:bg-[#F2EFE9] transition-all cursor-pointer"
               >
-                <ChevronLeft className="w-4 h-4" />
+                Hôm nay
+              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={prevWeek}
+                  className="p-1.5 bg-[#FAF8F5] border border-[#E7E1D7] rounded-lg hover:bg-[#F2EFE9] text-[#7A7268] hover:text-[#2C2825] cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={nextWeek}
+                  className="p-1.5 bg-[#FAF8F5] border border-[#E7E1D7] rounded-lg hover:bg-[#F2EFE9] text-[#7A7268] hover:text-[#2C2825] cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+              <h3 className="text-xs sm:text-sm font-bold text-[#2C2825] tracking-wide">
+                {headerDateText}
+              </h3>
+            </div>
+
+            {/* Mobile Day / Week Switcher (< md) */}
+            <div className="md:hidden flex items-center p-0.5 bg-[#F2EFE9] border border-[#E7E1D7] rounded-xl text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setMobileViewMode('day')}
+                className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  mobileViewMode === 'day'
+                    ? 'bg-[#2E6930] text-white shadow-2xs'
+                    : 'text-[#6B645C]'
+                }`}
+              >
+                Ngày
               </button>
               <button
-                onClick={nextWeek}
-                className="p-1.5 bg-[#FAF8F5] border border-[#E7E1D7] rounded-lg hover:bg-[#F2EFE9] text-[#7A7268] hover:text-[#2C2825] cursor-pointer"
+                type="button"
+                onClick={() => setMobileViewMode('week')}
+                className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  mobileViewMode === 'week'
+                    ? 'bg-[#2E6930] text-white shadow-2xs'
+                    : 'text-[#6B645C]'
+                }`}
               >
-                <ChevronRight className="w-4 h-4" />
+                Tuần
               </button>
             </div>
-            <h3 className="text-xs sm:text-sm font-bold text-[#2C2825] tracking-wide">
-              {headerDateText}
-            </h3>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="hidden md:flex flex-wrap items-center gap-2">
             <button
               onClick={() => setShowExamModal(true)}
               className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#FAF8F5] hover:bg-[#F2EFE9] text-[#B85D38] border border-[#E7E1D7] font-semibold text-xs rounded-xl transition-all shadow-xs cursor-pointer"
@@ -818,8 +897,152 @@ export default function ScheduleSection({
           </div>
         </div>
 
+        {/* ==================== MOBILE 1-DAY VIEW (< md) ==================== */}
+        {mobileViewMode === 'day' && (() => {
+          const activeDateStr = getLocalDateString(anchorDate);
+          const allDayEvents = visibleEvents.filter(e => e.start.date === activeDateStr);
+          const timedEvents = visibleEvents.filter(e => {
+            if (!e.start.dateTime) return false;
+            return getLocalDateString(new Date(e.start.dateTime)) === activeDateStr;
+          });
+          const arrangedDay = arrangeEvents(timedEvents);
+
+          return (
+            <div className="md:hidden space-y-3">
+              {/* 7-day selector strip */}
+              <div className="grid grid-cols-7 gap-1">
+                {weekDates.map((date, idx) => {
+                  const dateStr = getLocalDateString(date);
+                  const isSelected = dateStr === activeDateStr;
+                  const isToday = dateStr === getLocalDateString();
+                  const hasAnyEvent = visibleEvents.some(e =>
+                    e.start.date === dateStr ||
+                    (e.start.dateTime && getLocalDateString(new Date(e.start.dateTime)) === dateStr)
+                  );
+                  const shortLabels = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+
+                  return (
+                    <button
+                      key={dateStr}
+                      type="button"
+                      onClick={() => {
+                        setAnchorDate(date);
+                        setMiniCalendarDate(date);
+                      }}
+                      className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-xl border transition-all cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#2E6930] text-white border-[#2E6930] shadow-xs'
+                          : isToday
+                            ? 'bg-[#EEF5EE] text-[#2E6930] border-[#2E6930]/40'
+                            : 'bg-white text-[#5C554B] border-[#E7E1D7]'
+                      }`}
+                    >
+                      <span className="text-[10px] font-bold leading-tight">{shortLabels[idx]}</span>
+                      <span className="text-xs font-bold font-mono mt-0.5 leading-tight">{date.getDate()}</span>
+                      <span className={`w-1.5 h-1.5 rounded-full mt-1 ${
+                        hasAnyEvent
+                          ? (isSelected ? 'bg-white' : 'bg-[#2E6930]')
+                          : 'bg-transparent'
+                      }`} />
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* All-day / Exam banners for selected day */}
+              {allDayEvents.length > 0 && (
+                <div className="space-y-1.5">
+                  {allDayEvents.map(ev => (
+                    <div
+                      key={ev.id}
+                      onClick={() => !ev.id.startsWith('exam_') && openEditModal(ev)}
+                      className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center justify-between gap-2"
+                    >
+                      <span className="truncate">{ev.summary}</span>
+                      <span className="text-[10px] font-mono shrink-0">Cả ngày</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Full-width 1-day hourly timeline */}
+              <div className="bg-white border border-[#E7E1D7] rounded-2xl overflow-hidden shadow-xs">
+                <div className="grid grid-cols-[52px_1fr] divide-x divide-[#EFECE6] relative select-none">
+                  {/* Hour labels */}
+                  <div className="flex flex-col bg-[#FAF8F5]/60 font-mono text-[10px] font-semibold text-[#8C827A]">
+                    {Array.from({ length: END_HOUR - START_HOUR + 1 }).map((_, i) => {
+                      const hour = START_HOUR + i;
+                      const label = `${String(hour).padStart(2, '0')}:00`;
+                      return (
+                        <div
+                          key={hour}
+                          style={{ height: `${HOUR_HEIGHT}px` }}
+                          className="text-center pt-1.5 border-b border-[#F0EDE6]"
+                        >
+                          {label}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Single full-width day column */}
+                  <div className="relative bg-white">
+                    {Array.from({ length: END_HOUR - START_HOUR + 1 }).map((_, i) => {
+                      const hour = START_HOUR + i;
+                      return (
+                        <div
+                          key={hour}
+                          style={{ height: `${HOUR_HEIGHT}px` }}
+                          onClick={() => openAddModalForTime(activeDateStr, hour)}
+                          className="border-b border-[#F0EDE6] active:bg-[#EEF5EE]/50 cursor-pointer"
+                        />
+                      );
+                    })}
+
+                    {arrangedDay.map(({ event, left, width }) => {
+                      const group = calendarGroups.find(g => g.id === event.calendarId);
+                      const bg = group ? group.backgroundColor : '#3b82f6';
+                      const startD = new Date(event.start.dateTime!);
+                      const endD = new Date(event.end.dateTime!);
+                      const startMin = startD.getHours() * 60 + startD.getMinutes();
+                      const endMin = endD.getHours() * 60 + endD.getMinutes();
+                      const topPx = ((startMin - START_HOUR * 60) / 60) * HOUR_HEIGHT;
+                      const heightPx = ((endMin - startMin) / 60) * HOUR_HEIGHT;
+                      const timeRange = `${startD.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} – ${endD.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`;
+
+                      return (
+                        <div
+                          key={event.id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEditModal(event);
+                          }}
+                          style={{
+                            top: `${topPx}px`,
+                            height: `${Math.max(36, heightPx)}px`,
+                            left: `${left}%`,
+                            width: `${Math.min(98, width + 6)}%`,
+                            backgroundColor: bg
+                          }}
+                          className="absolute rounded-xl border border-black/10 px-2.5 py-1.5 shadow-xs text-[#fff] overflow-hidden flex flex-col z-10 cursor-pointer"
+                        >
+                          <span className="text-xs font-bold leading-snug line-clamp-2">{event.summary}</span>
+                          <span className="text-[10px] font-mono opacity-95 mt-0.5">{timeRange}</span>
+                          {event.description && heightPx > 64 && (
+                            <span className="text-[10.5px] opacity-90 mt-0.5 truncate">{event.description}</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Weekly Scheduler Table */}
-        <div className="bg-white border border-[#E7E1D7] rounded-2xl overflow-hidden shadow-xs flex flex-col flex-1 max-h-[70dvh] md:max-h-[750px]">
+        <div className={`${mobileViewMode === 'week' ? 'flex' : 'hidden'} md:flex bg-white border border-[#E7E1D7] rounded-2xl overflow-hidden shadow-xs flex-col flex-1 max-h-[70dvh] md:max-h-[750px]`}>
           <div className="flex-1 overflow-x-auto flex flex-col min-h-0">
             <div className="min-w-[680px] md:min-w-0 flex flex-col flex-1 min-h-0">
               {/* Day Headers row */}

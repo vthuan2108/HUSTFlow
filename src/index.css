@@ -330,6 +330,46 @@ button[title*="lofi"] {
   color: #2E2823 !important;
 }
 
+/* Preserve crisp white text on solid accent/status backgrounds in Cozy Theme */
+[data-theme="cozy"] .bg-\[\#2E6930\][class*="text-white"],
+[data-theme="cozy"] .bg-\[\#2E6930\] [class*="text-white"],
+[data-theme="cozy"] .bg-\[\#2E6930\] svg,
+[data-theme="cozy"] .bg-\[\#255527\][class*="text-white"],
+[data-theme="cozy"] .bg-\[\#255527\] [class*="text-white"],
+[data-theme="cozy"] .bg-\[\#255527\] svg,
+[data-theme="cozy"] .bg-\[\#B85D38\][class*="text-white"],
+[data-theme="cozy"] .bg-\[\#B85D38\] [class*="text-white"],
+[data-theme="cozy"] .bg-\[\#B85D38\] svg,
+[data-theme="cozy"] .bg-emerald-600[class*="text-white"],
+[data-theme="cozy"] .bg-emerald-600 [class*="text-white"],
+[data-theme="cozy"] .bg-emerald-700[class*="text-white"],
+[data-theme="cozy"] .bg-emerald-700 [class*="text-white"],
+[data-theme="cozy"] .bg-green-600[class*="text-white"],
+[data-theme="cozy"] .bg-green-600 [class*="text-white"],
+[data-theme="cozy"] .bg-green-700[class*="text-white"],
+[data-theme="cozy"] .bg-green-700 [class*="text-white"],
+[data-theme="cozy"] .bg-rose-600[class*="text-white"],
+[data-theme="cozy"] .bg-rose-600 [class*="text-white"],
+[data-theme="cozy"] .bg-rose-700[class*="text-white"],
+[data-theme="cozy"] .bg-rose-700 [class*="text-white"],
+[data-theme="cozy"] .bg-red-600[class*="text-white"],
+[data-theme="cozy"] .bg-red-600 [class*="text-white"],
+[data-theme="cozy"] .bg-indigo-600[class*="text-white"],
+[data-theme="cozy"] .bg-indigo-600 [class*="text-white"],
+[data-theme="cozy"] .bg-blue-600[class*="text-white"],
+[data-theme="cozy"] .bg-blue-600 [class*="text-white"],
+[data-theme="cozy"] .bg-sky-600[class*="text-white"],
+[data-theme="cozy"] .bg-sky-600 [class*="text-white"],
+[data-theme="cozy"] .bg-amber-600[class*="text-white"],
+[data-theme="cozy"] .bg-amber-600 [class*="text-white"] {
+  color: #FFFFFF !important;
+}
+
+[data-theme="cozy"] .bg-\[\#2E6930\] .text-white\/85,
+[data-theme="cozy"] .bg-\[\#2E6930\] .text-white\/90 {
+  color: rgba(255, 255, 255, 0.88) !important;
+}
+
 [data-theme="cozy"] [class*="text-slate-300"],
 [data-theme="cozy"] [class*="text-slate-400"],
 [data-theme="cozy"] [class*="text-zinc-300"],

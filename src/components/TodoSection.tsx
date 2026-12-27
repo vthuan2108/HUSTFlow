@@ -1024,7 +1024,7 @@ export default function TodoSection({
         key={dateStr}
         onDragOver={(e) => e.preventDefault()}
         onDrop={() => handleDropOnDay(dateStr)}
-        className={`bg-[#F8F6F1] border rounded-2xl p-2.5 flex flex-col min-h-[260px] md:min-h-[380px] max-h-[520px] transition-all ${
+        className={`bg-[#F8F6F1] border rounded-2xl p-2.5 flex flex-col min-h-[220px] md:min-h-[380px] md:max-h-[520px] transition-all ${
           isToday
             ? 'border-[#2E6930]/40 ring-1 ring-[#2E6930]/20 bg-[#F4F8F4]'
             : 'border-[#EBE6DC] hover:border-[#D8D2C5]'
@@ -1159,7 +1159,7 @@ export default function TodoSection({
                   key={item.id}
                   draggable
                   onDragStart={() => handleDragStart(item.id)}
-                  className={`group/todo bg-white rounded-xl p-2.5 border shadow-[0_1px_2px_rgba(0,0,0,0.03)] hover:border-[#D5CDC2] hover:shadow-xs transition-all flex items-center gap-2.5 cursor-grab active:cursor-grabbing ${
+                  className={`group/todo bg-white rounded-xl p-3 md:p-2.5 border shadow-[0_1px_2px_rgba(0,0,0,0.03)] hover:border-[#D5CDC2] hover:shadow-xs transition-all flex items-center gap-2.5 cursor-grab active:cursor-grabbing ${
                     item.isCompleted
                       ? 'border-[#ECE7DF] bg-white/80'
                       : 'border-[#ECE7DF]'
@@ -1168,14 +1168,14 @@ export default function TodoSection({
                   {/* Round Checkbox (Green filled when done, delicate hollow when undone) */}
                   <button
                     onClick={() => handleToggleTodo(item)}
-                    className={`w-4 h-4 rounded-full flex items-center justify-center transition-all cursor-pointer shrink-0 ${
+                    className={`w-5 h-5 md:w-4 md:h-4 rounded-full flex items-center justify-center transition-all cursor-pointer shrink-0 ${
                       item.isCompleted
                         ? 'bg-[#2E6930] text-white shadow-2xs'
                         : 'border border-[#B5ACA1] hover:border-[#2E6930] bg-white'
                     }`}
                     title={item.isCompleted ? 'Đánh dấu chưa hoàn thành' : 'Đánh dấu hoàn thành'}
                   >
-                    {item.isCompleted && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                    {item.isCompleted && <Check className="w-3 h-3 md:w-2.5 md:h-2.5 stroke-[3]" />}
                   </button>
 
                   {/* Task Content */}
@@ -1192,20 +1192,20 @@ export default function TodoSection({
                               e.stopPropagation();
                               startEditing(item);
                             }}
-                            className="text-[#8C827A] hover:text-[#2C2825] p-0.5 rounded cursor-pointer"
+                            className="text-[#8C827A] hover:text-[#2C2825] p-1.5 md:p-0.5 rounded cursor-pointer"
                             title="Chỉnh sửa"
                           >
-                            <Pencil className="w-2.5 h-2.5" />
+                            <Pencil className="w-3.5 h-3.5 md:w-2.5 md:h-2.5" />
                           </button>
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
                               setDeletingTodo(item);
                             }}
-                            className="text-[#8C827A] hover:text-rose-600 p-0.5 rounded cursor-pointer"
+                            className="text-[#8C827A] hover:text-rose-600 p-1.5 md:p-0.5 rounded cursor-pointer"
                             title="Xóa"
                           >
-                            <Trash2 className="w-2.5 h-2.5" />
+                            <Trash2 className="w-3.5 h-3.5 md:w-2.5 md:h-2.5" />
                           </button>
                         </div>
                       </div>
@@ -1214,7 +1214,7 @@ export default function TodoSection({
                     {/* Task Title & Action buttons (when no project tag) */}
                     <div className="flex items-center justify-between gap-1.5">
                       <p
-                        className={`text-[12px] font-medium leading-snug break-words flex-1 min-w-0 ${
+                        className={`text-[13.5px] md:text-[12px] font-medium leading-snug break-words flex-1 min-w-0 ${
                           item.isCompleted
                             ? 'text-[#8A8177]'
                             : 'text-[#2C2825]'
@@ -1230,20 +1230,20 @@ export default function TodoSection({
                               e.stopPropagation();
                               startEditing(item);
                             }}
-                            className="text-[#8C827A] hover:text-[#2C2825] p-0.5 rounded cursor-pointer"
+                            className="text-[#8C827A] hover:text-[#2C2825] p-1.5 md:p-0.5 rounded cursor-pointer"
                             title="Chỉnh sửa"
                           >
-                            <Pencil className="w-2.5 h-2.5" />
+                            <Pencil className="w-3.5 h-3.5 md:w-2.5 md:h-2.5" />
                           </button>
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
                               setDeletingTodo(item);
                             }}
-                            className="text-[#8C827A] hover:text-rose-600 p-0.5 rounded cursor-pointer"
+                            className="text-[#8C827A] hover:text-rose-600 p-1.5 md:p-0.5 rounded cursor-pointer"
                             title="Xóa"
                           >
-                            <Trash2 className="w-2.5 h-2.5" />
+                            <Trash2 className="w-3.5 h-3.5 md:w-2.5 md:h-2.5" />
                           </button>
                         </div>
                       )}
@@ -1296,7 +1296,7 @@ export default function TodoSection({
       <div
         onDragOver={(e) => e.preventDefault()}
         onDrop={() => handleDropOnDay('')}
-        className={`bg-[#F8F6F1] border rounded-2xl p-2.5 flex flex-col min-h-[260px] md:min-h-[380px] max-h-[520px] transition-all border-[#EBE6DC] hover:border-[#D8D2C5] ${
+        className={`bg-[#F8F6F1] border rounded-2xl p-2.5 flex flex-col min-h-[220px] md:min-h-[380px] md:max-h-[520px] transition-all border-[#EBE6DC] hover:border-[#D8D2C5] ${
           (draggedTodoId || draggedMasterTask) ? 'border-dashed border-[#2E6930]/50 bg-[#EEF5EE]/60' : ''
         }`}
       >
@@ -1399,7 +1399,7 @@ export default function TodoSection({
                   key={item.id}
                   draggable
                   onDragStart={() => handleDragStart(item.id)}
-                  className={`group/todo bg-white rounded-xl p-2.5 border shadow-[0_1px_2px_rgba(0,0,0,0.03)] hover:border-[#D5CDC2] hover:shadow-xs transition-all flex items-center gap-2.5 cursor-grab active:cursor-grabbing ${
+                  className={`group/todo bg-white rounded-xl p-3 md:p-2.5 border shadow-[0_1px_2px_rgba(0,0,0,0.03)] hover:border-[#D5CDC2] hover:shadow-xs transition-all flex items-center gap-2.5 cursor-grab active:cursor-grabbing ${
                     item.isCompleted
                       ? 'border-[#ECE7DF] bg-white/80'
                       : 'border-[#ECE7DF]'
@@ -1407,13 +1407,13 @@ export default function TodoSection({
                 >
                   <button
                     onClick={() => handleToggleTodo(item)}
-                    className={`w-4 h-4 rounded-full flex items-center justify-center transition-all cursor-pointer shrink-0 ${
+                    className={`w-5 h-5 md:w-4 md:h-4 rounded-full flex items-center justify-center transition-all cursor-pointer shrink-0 ${
                       item.isCompleted
                         ? 'bg-[#2E6930] text-white shadow-2xs'
                         : 'border border-[#B5ACA1] hover:border-[#2E6930] bg-white'
                     }`}
                   >
-                    {item.isCompleted && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                    {item.isCompleted && <Check className="w-3 h-3 md:w-2.5 md:h-2.5 stroke-[3]" />}
                   </button>
 
                   <div className="flex-1 min-w-0">
@@ -1423,28 +1423,28 @@ export default function TodoSection({
                           {displayProject}
                         </span>
                         <div className="opacity-100 md:opacity-0 md:group-hover/todo:opacity-100 flex items-center gap-1 transition-opacity shrink-0">
-                          <button onClick={() => startEditing(item)} className="text-[#8C827A] hover:text-[#2C2825] p-0.5 rounded cursor-pointer">
-                            <Pencil className="w-2.5 h-2.5" />
+                          <button onClick={() => startEditing(item)} className="text-[#8C827A] hover:text-[#2C2825] p-1.5 md:p-0.5 rounded cursor-pointer">
+                            <Pencil className="w-3.5 h-3.5 md:w-2.5 md:h-2.5" />
                           </button>
-                          <button onClick={() => setDeletingTodo(item)} className="text-[#8C827A] hover:text-rose-600 p-0.5 rounded cursor-pointer">
-                            <Trash2 className="w-2.5 h-2.5" />
+                          <button onClick={() => setDeletingTodo(item)} className="text-[#8C827A] hover:text-rose-600 p-1.5 md:p-0.5 rounded cursor-pointer">
+                            <Trash2 className="w-3.5 h-3.5 md:w-2.5 md:h-2.5" />
                           </button>
                         </div>
                       </div>
                     )}
 
                     <div className="flex items-center justify-between gap-1.5">
-                      <p className={`text-[12px] font-medium leading-snug break-words flex-1 min-w-0 ${item.isCompleted ? 'text-[#8A8177]' : 'text-[#2C2825]'}`}>
+                      <p className={`text-[13.5px] md:text-[12px] font-medium leading-snug break-words flex-1 min-w-0 ${item.isCompleted ? 'text-[#8A8177]' : 'text-[#2C2825]'}`}>
                         {item.title}
                       </p>
 
                       {!displayProject && (
                         <div className="opacity-100 md:opacity-0 md:group-hover/todo:opacity-100 flex items-center gap-1 transition-opacity shrink-0">
-                          <button onClick={() => startEditing(item)} className="text-[#8C827A] hover:text-[#2C2825] p-0.5 rounded cursor-pointer">
-                            <Pencil className="w-2.5 h-2.5" />
+                          <button onClick={() => startEditing(item)} className="text-[#8C827A] hover:text-[#2C2825] p-1.5 md:p-0.5 rounded cursor-pointer">
+                            <Pencil className="w-3.5 h-3.5 md:w-2.5 md:h-2.5" />
                           </button>
-                          <button onClick={() => setDeletingTodo(item)} className="text-[#8C827A] hover:text-rose-600 p-0.5 rounded cursor-pointer">
-                            <Trash2 className="w-2.5 h-2.5" />
+                          <button onClick={() => setDeletingTodo(item)} className="text-[#8C827A] hover:text-rose-600 p-1.5 md:p-0.5 rounded cursor-pointer">
+                            <Trash2 className="w-3.5 h-3.5 md:w-2.5 md:h-2.5" />
                           </button>
                         </div>
                       )}
@@ -1543,7 +1543,7 @@ export default function TodoSection({
               </button>
             </div>
 
-            <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-1 rounded-lg bg-[#FAF8F5] border border-[#E7E1D7] text-[#7A7268]">
+            <span className={`${weekOffset === 0 ? 'hidden sm:inline-block' : 'inline-block'} text-[10px] uppercase font-bold tracking-wider px-2 py-1 rounded-lg bg-[#FAF8F5] border border-[#E7E1D7] text-[#7A7268]`}>
               {weekOffset === 0 ? 'Tuần này' : weekOffset > 0 ? `+${weekOffset} tuần` : `${weekOffset} tuần`}
             </span>
 
@@ -1563,7 +1563,7 @@ export default function TodoSection({
             <input
               type="date"
               onChange={(e) => handleJumpToDate(e.target.value)}
-              className="bg-[#FAF8F5] border border-[#E7E1D7] text-[#2C2825] text-xs rounded-xl px-2 py-1 focus:outline-none focus:border-[#2E6930] cursor-pointer"
+              className="hidden sm:block bg-[#FAF8F5] border border-[#E7E1D7] text-[#2C2825] text-xs rounded-xl px-2 py-1 focus:outline-none focus:border-[#2E6930] cursor-pointer"
               title="Nhảy nhanh đến tuần của ngày đã chọn"
             />
           </div>
@@ -1750,7 +1750,7 @@ export default function TodoSection({
                 setTodoProject('');
                 setShowQuickAddModal(true);
               }}
-              className="flex items-center gap-1 px-3 py-1 bg-[#2E6930] hover:bg-[#255527] text-[#fff] rounded-xl text-xs font-medium transition-colors cursor-pointer shadow-xs"
+              className="hidden md:flex items-center gap-1 px-3 py-1 bg-[#2E6930] hover:bg-[#255527] text-white rounded-xl text-xs font-medium transition-colors cursor-pointer shadow-xs"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Thêm việc</span>
@@ -2232,30 +2232,52 @@ export default function TodoSection({
         </div>
 
         {/* RIGHT SECTION: TUẦN NÀY (~70%) */}
-        <div className={`${mobileTab === 'week' ? 'block' : 'hidden'} md:block flex-1 w-full space-y-3.5`}>
+        <div className={`${mobileTab === 'week' ? 'block' : 'hidden'} md:block flex-1 w-full min-w-0 space-y-3`}>
           {/* Header Row */}
-          <div className="flex items-center justify-between px-1">
+          <div className="flex items-center justify-between gap-2 px-1">
             <span className="text-xs font-bold uppercase tracking-wider text-[#797268]">
               Tuần này
             </span>
             <div className="flex items-center gap-1.5 text-xs text-[#797268]">
+              <button
+                type="button"
+                onClick={() => setMobileSelectedDay('backlog')}
+                className={`md:hidden px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                  mobileSelectedDay === 'backlog'
+                    ? 'bg-[#2E6930] text-white border-[#2E6930]'
+                    : 'bg-white text-[#5C554B] border-[#E7E1D7]'
+                }`}
+              >
+                Chưa xếp ({backlogItems.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileSelectedDay('all')}
+                className={`md:hidden px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                  mobileSelectedDay === 'all'
+                    ? 'bg-[#2E6930] text-white border-[#2E6930]'
+                    : 'bg-white text-[#5C554B] border-[#E7E1D7]'
+                }`}
+              >
+                Cả tuần
+              </button>
               <button
                 onClick={() => {
                   setWeekOffset(0);
                   const d = new Date().getDay();
                   setMobileSelectedDay((d === 0 ? 6 : d - 1) as 0 | 1 | 2 | 3 | 4 | 5 | 6);
                 }}
-                className="hover:text-[#2E6930] transition-colors cursor-pointer underline decoration-dotted"
+                className="hover:text-[#2E6930] transition-colors cursor-pointer underline decoration-dotted text-[11px] md:text-xs"
               >
-                Xem hôm nay
+                Hôm nay
               </button>
               <span className="hidden sm:inline text-[#C5BEB4]">·</span>
               <span className="hidden sm:inline text-[#8C827A]">kéo thả giữa các ngày để đổi lịch</span>
             </div>
           </div>
 
-          {/* Mobile Day Picker Strip (< md) */}
-          <div className="md:hidden flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+          {/* Mobile Day Picker Strip (< md): 7 equal columns so T2..CN fit with zero horizontal overflow */}
+          <div className="md:hidden grid grid-cols-7 gap-1">
             {weekDays.map((dayDate, idx) => {
               const dateStr = getLocalDateString(dayDate);
               const isToday = dateStr === todayStr;
@@ -2268,7 +2290,7 @@ export default function TodoSection({
                   key={dateStr}
                   type="button"
                   onClick={() => setMobileSelectedDay(idx as 0 | 1 | 2 | 3 | 4 | 5 | 6)}
-                  className={`shrink-0 flex flex-col items-center justify-center min-w-[46px] px-2 py-1.5 rounded-xl border text-center transition-all cursor-pointer ${
+                  className={`flex flex-col items-center justify-center min-w-0 px-1 py-1.5 rounded-xl border text-center transition-all cursor-pointer ${
                     isSelected
                       ? 'bg-[#2E6930] text-white border-[#2E6930] shadow-xs'
                       : isToday
@@ -2281,7 +2303,7 @@ export default function TodoSection({
                     {dayDate.getDate()}/{dayDate.getMonth() + 1}
                   </span>
                   {dayTasks.length > 0 && (
-                    <span className={`text-[8.5px] font-mono mt-0.5 px-1 rounded-full ${
+                    <span className={`text-[8px] font-mono mt-0.5 px-1 rounded-full ${
                       isSelected
                         ? 'bg-white/20 text-white'
                         : dayDone === dayTasks.length
@@ -2294,36 +2316,6 @@ export default function TodoSection({
                 </button>
               );
             })}
-
-            <button
-              type="button"
-              onClick={() => setMobileSelectedDay('backlog')}
-              className={`shrink-0 flex flex-col items-center justify-center px-2.5 py-1.5 rounded-xl border text-center transition-all cursor-pointer ${
-                mobileSelectedDay === 'backlog'
-                  ? 'bg-[#2E6930] text-white border-[#2E6930] shadow-xs'
-                  : 'bg-white text-[#5C554B] border-[#E7E1D7] hover:border-[#D5CDC2]'
-              }`}
-            >
-              <span className="text-[11px] font-bold leading-tight">Chưa xếp</span>
-              <span className={`text-[9px] font-mono leading-tight mt-0.5 ${mobileSelectedDay === 'backlog' ? 'text-white/85' : 'text-[#8C827A]'}`}>
-                {backlogItems.length} việc
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMobileSelectedDay('all')}
-              className={`shrink-0 flex flex-col items-center justify-center px-2.5 py-1.5 rounded-xl border text-center transition-all cursor-pointer ${
-                mobileSelectedDay === 'all'
-                  ? 'bg-[#2E6930] text-white border-[#2E6930] shadow-xs'
-                  : 'bg-white text-[#5C554B] border-[#E7E1D7] hover:border-[#D5CDC2]'
-              }`}
-            >
-              <span className="text-[11px] font-bold leading-tight">Cả tuần</span>
-              <span className={`text-[9px] font-mono leading-tight mt-0.5 ${mobileSelectedDay === 'all' ? 'text-white/85' : 'text-[#8C827A]'}`}>
-                {weekTotalCount} việc
-              </span>
-            </button>
           </div>
 
           {/* Mobile Single Day / All Week View (< md) */}
