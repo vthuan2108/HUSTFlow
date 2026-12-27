@@ -112,6 +112,7 @@ test('buildWidgetPayload creates 7-day map, sorts incomplete before completed an
 
 test('buildCalendarWidgetPayload builds 7-day schedule including classes and exams sorted by start time', () => {
   const baseDate = new Date(2026, 11, 27, 8, 0, 0, 0);
+  const localIso = (h: number, m: number) => new Date(2026, 11, 27, h, m, 0, 0).toISOString();
   const groups = [
     { id: 'uni', summary: 'Uni calendar', backgroundColor: '#396748', isSelected: true },
     { id: 'hidden', summary: 'Hidden', backgroundColor: '#999999', isSelected: false }
@@ -122,23 +123,23 @@ test('buildCalendarWidgetPayload builds 7-day schedule including classes and exa
       calendarId: 'uni',
       summary: 'Vật lý đại cương',
       description: 'D9-201',
-      start: { dateTime: '2026-12-27T14:00:00+07:00' },
-      end: { dateTime: '2026-12-27T16:30:00+07:00' }
+      start: { dateTime: localIso(14, 0) },
+      end: { dateTime: localIso(16, 30) }
     },
     {
       id: 'e_am',
       calendarId: 'uni',
       summary: 'Giải tích 1',
       description: 'TC-304',
-      start: { dateTime: '2026-12-27T06:45:00+07:00' },
-      end: { dateTime: '2026-12-27T09:10:00+07:00' }
+      start: { dateTime: localIso(6, 45) },
+      end: { dateTime: localIso(9, 10) }
     },
     {
       id: 'e_hidden',
       calendarId: 'hidden',
       summary: 'Should not appear',
-      start: { dateTime: '2026-12-27T10:00:00+07:00' },
-      end: { dateTime: '2026-12-27T11:00:00+07:00' }
+      start: { dateTime: localIso(10, 0) },
+      end: { dateTime: localIso(11, 0) }
     }
   ];
   const manuals = [
