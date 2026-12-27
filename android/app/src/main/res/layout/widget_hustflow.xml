@@ -4,16 +4,17 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:paddingHorizontal="14dp"
+    android:paddingVertical="12dp">
 
-    <!-- Widget Header -->
+    <!-- Header -->
     <LinearLayout
         android:id="@+id/widget_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingBottom="8dp">
+        android:paddingBottom="10dp">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -24,17 +25,19 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="HUSTFlow"
-                android:textColor="#2E6930"
-                android:textSize="13sp"
+                android:fontFamily="sans-serif-medium"
+                android:text="Nhiệm vụ hôm nay"
+                android:textColor="#2C2825"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/widget_date_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
                 android:text="Hôm nay"
-                android:textColor="#7A7268"
+                android:textColor="#8A8177"
                 android:textSize="11sp" />
         </LinearLayout>
 
@@ -42,10 +45,11 @@
             android:id="@+id/widget_count_badge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="6dp"
+            android:layout_marginEnd="8dp"
             android:background="@drawable/widget_badge_bg"
-            android:paddingHorizontal="8dp"
-            android:paddingVertical="3dp"
+            android:fontFamily="monospace"
+            android:paddingHorizontal="9dp"
+            android:paddingVertical="4dp"
             android:text="0/0"
             android:textColor="#2E6930"
             android:textSize="11sp"
@@ -53,13 +57,13 @@
 
         <TextView
             android:id="@+id/widget_add_btn"
-            android:layout_width="26dp"
-            android:layout_height="26dp"
-            android:background="@drawable/widget_badge_bg"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:background="@drawable/widget_add_btn_bg"
             android:gravity="center"
             android:text="+"
-            android:textColor="#2E6930"
-            android:textSize="16sp"
+            android:textColor="#FFFFFF"
+            android:textSize="18sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -70,7 +74,7 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:divider="@android:color/transparent"
-        android:dividerHeight="6dp"
+        android:dividerHeight="7dp"
         android:scrollbars="none" />
 
     <!-- Empty State -->
@@ -80,8 +84,9 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:gravity="center"
+        android:lineSpacingExtra="4dp"
         android:padding="12dp"
-        android:text="Hôm nay chưa có nhiệm vụ.\nChạm để mở HUSTFlow"
+        android:text="✨ Hôm nay thảnh thơi rồi!\nChạm để thêm việc mới"
         android:textColor="#8A8177"
         android:textSize="12sp"
         android:visibility="gone" />

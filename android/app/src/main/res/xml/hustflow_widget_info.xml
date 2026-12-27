@@ -3,7 +3,7 @@
     android:description="@string/widget_description"
     android:initialLayout="@layout/widget_hustflow"
     android:minWidth="250dp"
-    android:minHeight="110dp"
+    android:minHeight="120dp"
     android:targetCellWidth="4"
     android:targetCellHeight="2"
     android:minResizeWidth="180dp"

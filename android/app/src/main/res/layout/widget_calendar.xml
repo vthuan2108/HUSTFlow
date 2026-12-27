@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:orientation="vertical"
+    android:paddingHorizontal="14dp"
+    android:paddingVertical="12dp">
+
+    <!-- Calendar Header with cute tear-off date tile -->
+    <LinearLayout
+        android:id="@+id/widget_calendar_header"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingBottom="10dp">
+
+        <!-- Tear-off date tile -->
+        <LinearLayout
+            android:layout_width="38dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/widget_calendar_tile_bg"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/widget_cal_month"
+                android:layout_width="match_parent"
+                android:layout_height="15dp"
+                android:background="@drawable/widget_calendar_tile_top"
+                android:gravity="center"
+                android:text="THG 12"
+                android:textColor="#FFFFFF"
+                android:textSize="8sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_cal_day"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="27"
+                android:textColor="#2C2825"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:text="Lịch hôm nay"
+                android:textColor="#2C2825"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_cal_weekday"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:text="Hôm nay"
+                android:textColor="#8A8177"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/widget_cal_count"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/widget_badge_bg"
+            android:paddingHorizontal="9dp"
+            android:paddingVertical="4dp"
+            android:text="0 lịch"
+            android:textColor="#2E6930"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Scrollable Schedule List -->
+    <ListView
+        android:id="@+id/widget_calendar_list"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:divider="@android:color/transparent"
+        android:dividerHeight="7dp"
+        android:scrollbars="none" />
+
+    <!-- Empty State -->
+    <TextView
+        android:id="@+id/widget_calendar_empty"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:lineSpacingExtra="4dp"
+        android:padding="12dp"
+        android:text="🌿 Không có tiết học hôm nay\nChạm để mở Lịch biểu"
+        android:textColor="#8A8177"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
+</LinearLayout>

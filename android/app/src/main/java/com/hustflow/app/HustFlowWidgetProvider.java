@@ -21,9 +21,12 @@ public class HustFlowWidgetProvider extends AppWidgetProvider {
 
     public static final String ACTION_TOGGLE_TASK = "com.hustflow.app.ACTION_TOGGLE_TASK";
     public static final String EXTRA_TODO_ID = "todo_id";
+    public static final String EXTRA_OPEN_TAB = "open_tab";
     public static final String PREFS_NAME = "hustflow_widget_prefs";
     public static final String KEY_WIDGET_DATA = "widget_data";
+    public static final String KEY_CALENDAR_DATA = "calendar_widget_data";
     public static final String KEY_PENDING_TOGGLES = "pending_toggles";
+    public static final String KEY_PENDING_OPEN_TAB = "pending_open_tab";
 
     public static void refreshAllWidgets(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
@@ -35,6 +38,8 @@ public class HustFlowWidgetProvider extends AppWidgetProvider {
                 updateAppWidget(context, manager, appWidgetId);
             }
         }
+        // Keep the Cute Clock widget's mini task counter synced as well
+        HustFlowClockWidgetProvider.refreshAllWidgets(context);
     }
 
     private static String todayYmd() {
@@ -105,10 +110,11 @@ public class HustFlowWidgetProvider extends AppWidgetProvider {
         views.setEmptyView(R.id.widget_task_list, R.id.widget_empty_view);
 
         Intent openIntent = new Intent(context, MainActivity.class);
+        openIntent.putExtra(EXTRA_OPEN_TAB, "TODOS");
         openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent openPendingIntent = PendingIntent.getActivity(
             context,
-            0,
+            101,
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
@@ -124,7 +130,7 @@ public class HustFlowWidgetProvider extends AppWidgetProvider {
         toggleTemplate.setAction(ACTION_TOGGLE_TASK);
         PendingIntent togglePendingIntent = PendingIntent.getBroadcast(
             context,
-            1,
+            102,
             toggleTemplate,
             toggleFlags
         );

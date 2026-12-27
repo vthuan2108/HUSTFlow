@@ -1,4 +1,4 @@
-import type { TodoItem } from '../types';
+import type { CalendarEvent, CalendarGroup, CultivationManual, TodoItem } from '../types';
 
 export const DAILY_REMINDER_KEY = 'hustflow_daily_reminder';
 export const DAILY_NOTIFICATION_ID = 999001;
@@ -41,6 +41,30 @@ export interface WidgetPayload {
   updatedAt: number;
   defaultDate: string;
   byDate: Record<string, WidgetDayPayload>;
+}
+
+export interface CalendarWidgetEventItem {
+  id: string;
+  title: string;
+  timeRange: string;
+  subtitle: string;
+  color: string;
+  isAllDay: boolean;
+}
+
+export interface CalendarWidgetDayPayload {
+  date: string;
+  monthLabel: string;
+  dayNumber: string;
+  weekdayLabel: string;
+  total: number;
+  events: CalendarWidgetEventItem[];
+}
+
+export interface CalendarWidgetPayload {
+  updatedAt: number;
+  defaultDate: string;
+  byDate: Record<string, CalendarWidgetDayPayload>;
 }
 
 /**
@@ -171,6 +195,133 @@ export function buildWidgetPayload(todos: TodoItem[], baseDate: Date = new Date(
         reminderTime: isValidTimeHHmm(t.reminderTime) ? t.reminderTime!.trim() : '',
         isCompleted: Boolean(t.isCompleted)
       }))
+    };
+  }
+
+  return {
+    updatedAt: baseDate.getTime(),
+    defaultDate,
+    byDate
+  };
+}
+
+function formatVietnameseWeekdayFull(date: Date): string {
+  const day = date.getDay();
+  return day === 0 ? 'Chủ nhật' : `Thứ ${day + 1}`;
+}
+
+function formatHHmm(date: Date): string {
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+export function buildCalendarWidgetPayload(
+  events: CalendarEvent[],
+  groups: CalendarGroup[],
+  manuals: CultivationManual[] = [],
+  baseDate: Date = new Date()
+): CalendarWidgetPayload {
+  const byDate: Record<string, CalendarWidgetDayPayload> = {};
+  const defaultDate = formatYmd(baseDate);
+  const selectedIds = new Set(groups.filter(g => g.isSelected).map(g => g.id));
+  const groupColors = new Map(groups.map(g => [g.id, g.backgroundColor || '#2E6930']));
+  const activeEvents = groups.length > 0
+    ? events.filter(e => !e.calendarId || selectedIds.has(e.calendarId))
+    : events;
+
+  const examItems: Array<{ date: string; id: string; title: string; subtitle: string }> = [];
+  for (const m of manuals) {
+    if (m.midtermExamDate) {
+      examItems.push({
+        date: m.midtermExamDate,
+        id: `exam_midterm_${m.id}`,
+        title: `Thi giữa kỳ: ${m.name}`,
+        subtitle: 'Lịch thi học phần'
+      });
+    }
+    if (m.finalExamDate) {
+      examItems.push({
+        date: m.finalExamDate,
+        id: `exam_final_${m.id}`,
+        title: `Thi cuối kỳ: ${m.name}`,
+        subtitle: 'Lịch thi học phần'
+      });
+    }
+    if (m.examDate && !m.midtermExamDate && !m.finalExamDate) {
+      examItems.push({
+        date: m.examDate,
+        id: `exam_${m.id}`,
+        title: `Lịch thi: ${m.name}`,
+        subtitle: 'Lịch thi học phần'
+      });
+    }
+  }
+
+  for (let offset = 0; offset < 7; offset++) {
+    const dayDate = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + offset, 0, 0, 0, 0);
+    const ymd = formatYmd(dayDate);
+
+    const collected: Array<{ sortKey: number; item: CalendarWidgetEventItem }> = [];
+
+    for (const exam of examItems) {
+      if (exam.date !== ymd) continue;
+      collected.push({
+        sortKey: -2,
+        item: {
+          id: exam.id,
+          title: exam.title,
+          timeRange: 'Cả ngày',
+          subtitle: exam.subtitle,
+          color: '#B85D38',
+          isAllDay: true
+        }
+      });
+    }
+
+    for (const ev of activeEvents) {
+      const color = groupColors.get(ev.calendarId) || '#2E6930';
+      if (ev.start?.date) {
+        if (ev.start.date !== ymd) continue;
+        collected.push({
+          sortKey: -1,
+          item: {
+            id: ev.id,
+            title: ev.summary || 'Sự kiện',
+            timeRange: 'Cả ngày',
+            subtitle: (ev.description || '').trim(),
+            color,
+            isAllDay: true
+          }
+        });
+      } else if (ev.start?.dateTime) {
+        const startD = new Date(ev.start.dateTime);
+        if (isNaN(startD.getTime()) || formatYmd(startD) !== ymd) continue;
+        const endD = ev.end?.dateTime ? new Date(ev.end.dateTime) : null;
+        const timeRange = endD && !isNaN(endD.getTime())
+          ? `${formatHHmm(startD)} – ${formatHHmm(endD)}`
+          : formatHHmm(startD);
+        collected.push({
+          sortKey: startD.getHours() * 60 + startD.getMinutes(),
+          item: {
+            id: ev.id,
+            title: ev.summary || 'Sự kiện',
+            timeRange,
+            subtitle: (ev.description || '').trim(),
+            color,
+            isAllDay: false
+          }
+        });
+      }
+    }
+
+    collected.sort((a, b) => a.sortKey - b.sortKey);
+
+    byDate[ymd] = {
+      date: ymd,
+      monthLabel: `THG ${dayDate.getMonth() + 1}`,
+      dayNumber: String(dayDate.getDate()),
+      weekdayLabel: formatVietnameseWeekdayFull(dayDate),
+      total: collected.length,
+      events: collected.slice(0, 20).map(entry => entry.item)
     };
   }
 

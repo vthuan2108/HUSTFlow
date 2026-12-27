@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { TodoItem } from '../src/types';
 import {
   DAILY_NOTIFICATION_ID,
+  buildCalendarWidgetPayload,
   buildReminderSchedule,
   buildWidgetPayload,
   hashNotificationId,
@@ -107,4 +108,64 @@ test('buildWidgetPayload creates 7-day map, sorts incomplete before completed an
   const monday = payload.byDate['2026-12-28'];
   assert.equal(monday.dateLabel, 'T2, 28/12');
   assert.equal(monday.total, 1);
+});
+
+test('buildCalendarWidgetPayload builds 7-day schedule including classes and exams sorted by start time', () => {
+  const baseDate = new Date(2026, 11, 27, 8, 0, 0, 0);
+  const groups = [
+    { id: 'uni', summary: 'Uni calendar', backgroundColor: '#396748', isSelected: true },
+    { id: 'hidden', summary: 'Hidden', backgroundColor: '#999999', isSelected: false }
+  ];
+  const events = [
+    {
+      id: 'e_pm',
+      calendarId: 'uni',
+      summary: 'Vật lý đại cương',
+      description: 'D9-201',
+      start: { dateTime: '2026-12-27T14:00:00+07:00' },
+      end: { dateTime: '2026-12-27T16:30:00+07:00' }
+    },
+    {
+      id: 'e_am',
+      calendarId: 'uni',
+      summary: 'Giải tích 1',
+      description: 'TC-304',
+      start: { dateTime: '2026-12-27T06:45:00+07:00' },
+      end: { dateTime: '2026-12-27T09:10:00+07:00' }
+    },
+    {
+      id: 'e_hidden',
+      calendarId: 'hidden',
+      summary: 'Should not appear',
+      start: { dateTime: '2026-12-27T10:00:00+07:00' },
+      end: { dateTime: '2026-12-27T11:00:00+07:00' }
+    }
+  ];
+  const manuals = [
+    {
+      id: 'm1',
+      name: 'Giải tích 1',
+      category: 'Academics',
+      tier: 'HUYEN' as const,
+      stages: [],
+      status: 'DANG_TU_LUYEN' as const,
+      createdAt: '2026-12-01',
+      midtermExamDate: '2026-12-27'
+    }
+  ];
+
+  const payload = buildCalendarWidgetPayload(events, groups, manuals, baseDate);
+  assert.equal(payload.defaultDate, '2026-12-27');
+  assert.equal(Object.keys(payload.byDate).length, 7);
+
+  const sunday = payload.byDate['2026-12-27'];
+  assert.equal(sunday.monthLabel, 'THG 12');
+  assert.equal(sunday.dayNumber, '27');
+  assert.equal(sunday.weekdayLabel, 'Chủ nhật');
+  assert.equal(sunday.total, 3);
+  assert.equal(sunday.events[0].isAllDay, true);
+  assert.ok(sunday.events[0].title.includes('Giải tích 1'));
+  assert.equal(sunday.events[1].id, 'e_am');
+  assert.equal(sunday.events[2].id, 'e_pm');
+  assert.equal(sunday.events[1].color, '#396748');
 });

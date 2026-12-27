@@ -6,13 +6,13 @@
     android:background="@drawable/widget_item_bg"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingHorizontal="10dp"
-    android:paddingVertical="8dp">
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="10dp">
 
     <ImageView
         android:id="@+id/widget_item_checkbox"
-        android:layout_width="18dp"
-        android:layout_height="18dp"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
         android:layout_marginEnd="10dp"
         android:contentDescription="Hoàn thành"
         android:src="@drawable/ic_circle_outline" />
@@ -28,10 +28,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
             android:maxLines="2"
             android:textColor="#2C2825"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textSize="13sp" />
 
         <TextView
             android:id="@+id/widget_item_meta"
@@ -40,8 +40,8 @@
             android:layout_marginTop="2dp"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#8A8177"
-            android:textSize="10sp"
+            android:textColor="#9A6B32"
+            android:textSize="10.5sp"
             android:visibility="gone" />
     </LinearLayout>
 

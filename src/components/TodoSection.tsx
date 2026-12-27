@@ -4084,9 +4084,9 @@ export default function TodoSection({
                 </div>
 
                 <div className="p-3 bg-[#EEF5EE]/70 border border-[#D5E7D5] rounded-xl space-y-1 text-[11px] text-[#2C2825]">
-                  <div className="font-bold text-[#2E6930]">Cách đưa Widget ra màn hình chính Android:</div>
+                  <div className="font-bold text-[#2E6930]">Bộ 3 Widget màn hình chính Android:</div>
                   <p className="text-[#5C554B] leading-relaxed">
-                    Nhấn giữ vùng trống trên màn hình chính → chọn <strong>Tiện ích (Widgets)</strong> → kéo tiện ích <strong>HUSTFlow</strong> ra ngoài. Tick thẳng vào từng việc trên Widget sẽ tự đồng bộ lại khi mở app.
+                    Nhấn giữ màn hình chính → chọn <strong>Tiện ích (Widgets)</strong> → chọn từ bộ 3 tiện ích: <strong>HUSTFlow • Nhiệm vụ</strong> (tick trực tiếp), <strong>HUSTFlow • Lịch biểu</strong> (xem lịch học/thi), và <strong>HUSTFlow • Đồng hồ Cute</strong>.
                   </p>
                 </div>
               </div>

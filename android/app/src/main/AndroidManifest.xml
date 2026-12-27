@@ -36,7 +36,7 @@
         <receiver
             android:name=".HustFlowWidgetProvider"
             android:exported="true"
-            android:label="HUSTFlow">
+            android:label="HUSTFlow • Nhiệm vụ">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -49,6 +49,35 @@
             android:name=".HustFlowWidgetService"
             android:exported="false"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
+
+        <receiver
+            android:name=".HustFlowCalendarWidgetProvider"
+            android:exported="true"
+            android:label="HUSTFlow • Lịch biểu">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/hustflow_calendar_widget_info" />
+        </receiver>
+
+        <service
+            android:name=".HustFlowCalendarWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+
+        <receiver
+            android:name=".HustFlowClockWidgetProvider"
+            android:exported="true"
+            android:label="HUSTFlow • Đồng hồ Cute">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/hustflow_clock_widget_info" />
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"

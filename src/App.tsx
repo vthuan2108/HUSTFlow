@@ -12,8 +12,10 @@ import {
   isNativeAndroid,
   initAndroidLifecycle,
   syncAndroidWidget,
+  syncAndroidCalendarWidget,
   syncTaskNotifications,
-  consumeWidgetPendingToggles
+  consumeWidgetPendingToggles,
+  consumePendingWidgetTab
 } from './lib/androidBridge';
 import {
   Task,
@@ -1385,7 +1387,11 @@ export default function App() {
 
   useEffect(() => {
     if (!isNativeAndroid()) return;
-    const applyPendingWidgetToggles = async () => {
+    const syncFromWidgets = async () => {
+      const targetTab = await consumePendingWidgetTab();
+      if (targetTab === 'TODOS' || targetTab === 'SCHEDULE') {
+        setActiveTab(targetTab);
+      }
       const toggles = await consumeWidgetPendingToggles();
       const entries = Object.entries(toggles);
       if (entries.length === 0) return;
@@ -1397,9 +1403,9 @@ export default function App() {
         }
       }
     };
-    void applyPendingWidgetToggles();
+    void syncFromWidgets();
     return initAndroidLifecycle({
-      onResume: () => { void applyPendingWidgetToggles(); },
+      onResume: () => { void syncFromWidgets(); },
       onOAuthUrl: url => { void completeNativeOAuthUrl(url).catch(e => alert(e.message)); },
       onNotificationTap: () => setActiveTab('TODOS')
     });
@@ -1413,6 +1419,14 @@ export default function App() {
     }, 400);
     return () => clearTimeout(timer);
   }, [todoItems]);
+
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    const timer = setTimeout(() => {
+      void syncAndroidCalendarWidget(calendarEvents, calendarGroups, manuals);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [calendarEvents, calendarGroups, manuals]);
 
   // Challenges
   const handleAddChallenge = (title: string, targetValue: number, tuViReward: number, linhThachReward: number) => {

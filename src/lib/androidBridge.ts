@@ -2,10 +2,11 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor
 import { App as CapApp } from '@capacitor/app';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { StatusBar, Style } from '@capacitor/status-bar';
-import type { TodoItem } from '../types';
+import type { CalendarEvent, CalendarGroup, CultivationManual, TodoItem } from '../types';
 import {
   DAILY_REMINDER_KEY,
   DEFAULT_DAILY_REMINDER,
+  buildCalendarWidgetPayload,
   buildReminderSchedule,
   buildWidgetPayload,
   isValidTimeHHmm,
@@ -14,7 +15,9 @@ import {
 
 interface HustFlowWidgetPlugin {
   updateTasks(options: { payload: string }): Promise<void>;
+  updateCalendar(options: { payload: string }): Promise<void>;
   consumePendingToggles(): Promise<{ toggles: Record<string, boolean> }>;
+  consumePendingTab(): Promise<{ tab?: string }>;
 }
 
 const HustFlowWidget = registerPlugin<HustFlowWidgetPlugin>('HustFlowWidget');
@@ -132,6 +135,20 @@ export async function syncAndroidWidget(todos: TodoItem[]): Promise<void> {
   }
 }
 
+export async function syncAndroidCalendarWidget(
+  events: CalendarEvent[],
+  groups: CalendarGroup[],
+  manuals: CultivationManual[] = []
+): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    const payload = JSON.stringify(buildCalendarWidgetPayload(events, groups, manuals, new Date()));
+    await HustFlowWidget.updateCalendar({ payload });
+  } catch (err) {
+    console.warn('Failed to update Android calendar widget:', err);
+  }
+}
+
 export async function consumeWidgetPendingToggles(): Promise<Record<string, boolean>> {
   if (!isNativeAndroid()) return {};
   try {
@@ -139,6 +156,16 @@ export async function consumeWidgetPendingToggles(): Promise<Record<string, bool
     return res?.toggles || {};
   } catch {
     return {};
+  }
+}
+
+export async function consumePendingWidgetTab(): Promise<string | null> {
+  if (!isNativeAndroid()) return null;
+  try {
+    const res = await HustFlowWidget.consumePendingTab();
+    return res?.tab || null;
+  } catch {
+    return null;
   }
 }
 

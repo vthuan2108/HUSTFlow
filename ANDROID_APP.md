@@ -17,14 +17,18 @@ Mỗi khi push code lên nhánh `main` (hoặc chạy thủ công), GitHub Actio
 - **Nhắc kế hoạch mỗi sáng:** Mở **Tools → Thông báo & Widget Android** trong tab Kế hoạch tuần để bật/tắt thông báo sáng (mặc định `08:00`) và cấp quyền thông báo cho Android 13+.
 - **Lưu ý tiết kiệm pin:** Trên một số máy Android (Xiaomi/Samsung/Oppo), nên tắt tối ưu pin (chọn *Không hạn chế*) cho HUSTFlow trong Cài đặt ứng dụng để hệ thống không trì hoãn báo thức nền.
 
-## 3. Widget màn hình chính (Home Screen Widget)
+## 3. Bộ 3 Widget màn hình chính (Home Screen Widgets)
 
-1. Nhấn giữ vùng trống trên màn hình chính Android → chọn **Tiện ích (Widgets)**.
-2. Tìm **HUSTFlow** và kéo ra màn hình chính (hỗ trợ kéo giãn kích thước).
-3. **Đồng bộ 2 chiều:**
-   - Khi bạn thêm, sửa hoặc tick việc trong app, Widget tự cập nhật ngay.
-   - Dữ liệu được đóng gói sẵn 7 ngày tới nên sang ngày mới Widget tự chuyển sang danh sách việc của ngày hôm đó.
-   - Bạn có thể **tick trực tiếp** vào ô tròn trên Widget để đánh dấu hoàn thành — khi mở lại app, HUSTFlow sẽ tự đồng bộ trạng thái (cộng Tu vi/Linh thạch, cập nhật Daily Log và đẩy lên Google Tasks).
+Nhấn giữ vùng trống trên màn hình chính Android → chọn **Tiện ích (Widgets)** → tìm nhóm **HUSTFlow**, bạn sẽ thấy **3 tiện ích riêng biệt** (đều hỗ trợ kéo giãn kích thước):
+
+1. **`HUSTFlow • Nhiệm vụ` (Tasks Widget):**
+   - Xem và **tick hoàn thành trực tiếp** các nhiệm vụ hôm nay ngay ngoài màn hình chính (tự đồng bộ lại XP, Daily Log, Firestore và Google Tasks khi mở app).
+   - Tự chuyển ngày qua nửa đêm nhờ dữ liệu 7 ngày tới được lưu sẵn.
+2. **`HUSTFlow • Lịch biểu` (Calendar Widget):**
+   - Hiển thị lịch học (`Uni calendar`), sự kiện Google Calendar và lịch thi học phần hôm nay theo khung giờ kèm thanh màu nhóm lịch và ô lịch ngày kiểu xé tờ.
+   - Chạm vào mở thẳng tab **Lịch biểu** trong app.
+3. **`HUSTFlow • Đồng hồ Cute` (Cute Digital Clock):**
+   - Đồng hồ kỹ thuật số pastel với mặt mèo Bongo Cat tối giản, tự chạy giờ chuẩn từng phút bằng `TextClock` của Android (tốn 0% pin nền), kèm nhãn nhỏ hiển thị tiến độ việc hôm nay (`✨ 2/5 việc` / `🎉 Xong hết!`).
 
 ## 4. Đăng nhập Google trên Android
 

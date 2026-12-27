@@ -5,4 +5,6 @@
     <string name="package_name">com.hustflow.app</string>
     <string name="custom_url_scheme">com.hustflow.app</string>
     <string name="widget_description">Xem và đánh dấu nhanh các nhiệm vụ hôm nay của HUSTFlow</string>
+    <string name="widget_calendar_description">Xem nhanh lịch học, sự kiện và lịch thi hôm nay trên HUSTFlow</string>
+    <string name="widget_clock_description">Đồng hồ kỹ thuật số dễ thương kèm tiến độ việc hôm nay của HUSTFlow</string>
 </resources>
